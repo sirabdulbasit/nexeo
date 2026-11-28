@@ -33,8 +33,9 @@ import { DELEGATION_OPS, runDelegationOp } from './suziDelegations';
 import { ruleRemove, ruleSet } from './suziEmailRules';
 import { OPERATOR_OPS, runOperatorOp } from './suziOperator';
 import { SPEECH_OPS, runSpeechOp } from './suziSpeech';
+import { REMOTE_OPS, runRemoteOp } from './suziRemote';
 
-export const ACT_OPS = ['proposal.dismiss', 'item.advise', 'seen.update', 'advice.feedback', 'job.run_now', 'task.update', 'task.create', 'task.followup', 'email.delegate', 'rule.set', 'rule.remove', 'whatsapp.to_user', ...EMAIL_OPS, ...GAP_OPS, ...CALENDAR_OPS, ...MEETING_OPS, ...DELEGATION_OPS, ...W1_OPS, ...OPERATOR_OPS, ...SPEECH_OPS] as const;
+export const ACT_OPS = ['proposal.dismiss', 'item.advise', 'seen.update', 'advice.feedback', 'job.run_now', 'task.update', 'task.create', 'task.followup', 'email.delegate', 'rule.set', 'rule.remove', 'whatsapp.to_user', ...EMAIL_OPS, ...GAP_OPS, ...CALENDAR_OPS, ...MEETING_OPS, ...DELEGATION_OPS, ...W1_OPS, ...OPERATOR_OPS, ...SPEECH_OPS, ...REMOTE_OPS] as const;
 const STALE_RUNNING_MS = 5 * 60_000;
 
 export interface ActRequest {
@@ -62,7 +63,7 @@ const fingerprint = (op: string, args: unknown) =>
 function statusOf(error: string): 400 | 403 | 404 | 409 {
   if (error === 'not_found') return 404;
   if (error === 'needs_confirmation' || error === 'not_allowed' || error === 'unsigned') return 403;
-  if (error === 'rejected' || error === 'not_organizer' || error === 'rule_removed' || error === 'clash') return 409;
+  if (error === 'rejected' || error === 'not_organizer' || error === 'rule_removed' || error === 'clash' || error === 'not_docked') return 409;
   return 400;
 }
 
@@ -178,6 +179,29 @@ export async function act(clientNumber: string, userId: number, req: ActRequest)
   if (!(ACT_OPS as readonly string[]).includes(req.op)) return { status: 400, body: { ok: false, error: 'unknown_op' } };
   const key = typeof req.idempotency_key === 'string' ? req.idempotency_key.trim() : '';
   if (!key || key.length > 200) return { status: 400, body: { ok: false, error: 'bad_idempotency_key' } };
+
+  // Link T61 Remote view: device.state comes every 60 s and remote.check before each relayed frame, so none of the
+  // four enter suzi_act_log; the audit line is written for a session start/stop and a dock change only.
+  if ((REMOTE_OPS as readonly string[]).includes(req.op)) {
+    const out = await runRemoteOp(clientNumber, userId, req.op, req.args ?? {}, {
+      signatureVerified: req.signature_verified === true, deviceId: req.device_id ?? null,
+    });
+    const auditId = `remote-${crypto.randomUUID()}`;
+    const changed = req.op === 'device.state' && out.ok && (out.item as any)?.changed === true;
+    if (req.op === 'remote.start' || req.op === 'remote.stop' || changed || (!out.ok && req.op !== 'remote.check')) {
+      await audit({
+        clientNumber, actorId: userId, actorKind: 'user', action: `suzi.act.${req.op}`, subjectType: 'remote_view',
+        subjectId: out.ok ? String((out.item as any)?.grant_id ?? req.args?.grant_id ?? '') || null : null,
+        result: out.ok ? 'success' : 'failure',
+        details: { audit_id: auditId, device_id: req.device_id ?? null, signature_verified: req.signature_verified === true,
+          ...(req.op === 'device.state' ? { dock: req.args?.dock ?? null } : {}),
+          ...(req.op === 'remote.start' ? { target_device_id: req.args?.target_device_id ?? null } : {}),
+          ...(out.ok ? {} : { error: out.error }) },
+      });
+    }
+    if (out.ok) return { status: 200, body: { ok: true, audit_id: auditId, item: out.item } };
+    return { status: statusOf(out.error), body: { ok: false, audit_id: auditId, error: out.error, ...(out.detail ? { detail: out.detail } : {}) } };
+  }
 
   // Link T57 (both AGREE 28 Nov): speech ops never enter suzi_act_log, which keeps args and answers: they carry audio
   // and a bearer pass. speech.used is made safe to resend by its own record (keyed on idempotency_key). Counts only.

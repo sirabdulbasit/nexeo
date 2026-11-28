@@ -1130,6 +1130,12 @@ Laptop)". SLC (Suzi Laptop Client) and SMC (Suzi Mobile Client) no longer show t
 - **Verified:** tests pin the refusal, the skip and the reuse; the two pages are gone. **Not verified:** the portal in a browser.
 - **Prompts still mention a "Drive Index"** as an example (retrieval planner, composer H4/H12, persona). With the pages gone those lines match nothing. Removing them is owed, as part of the prompt clean-up.
 
+### 0.36 Remote view sessions are noted in his Wiki (founder 28 Nov 2026, link T61; D-343)
+
+- **What is written:** each Remote view session (his laptop looking through his phone's camera) is one `record` source, `remote-view:<grant_id>`, titled "Remote view: laptop looked through the phone, <start>". Its body is `{from_device_id, target_device_id, started, ended}`. Written at start and again at end, so "when did I look through the phone" can be answered.
+- **Never written:** the video, the audio and the signaling, which go device to device through the gateway. The dock state is not written either: it comes every 60 s and is held in memory only (150 s freshness).
+- **Verified:** tests pin the record at start. **Not verified:** a live session (the gateway relay and the SMC side are not built yet).
+
 ## 1. Owner direction (2026-11-12)
 
 Brain has three aspects:

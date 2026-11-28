@@ -16,6 +16,7 @@
  * the pack: `missing` says which and how to reconnect it (the DEF-385 rule).
  */
 import { meetingAttendFor, type MeetingAttendRule } from './suziMeetingRules';
+import { devicesOf } from './suziRemote';
 import { emailGist } from './emailGist';
 import { rulesDocument, type RulesDocument, type SuziRules } from './suziRules';
 import { recentPeople, type SuziPerson } from './suziPeople';
@@ -343,6 +344,16 @@ export interface DayPack {
   meetings_recorded?: RecordedMeeting[];
   /** W-1: "How to work with <user>", his own facts learned by Suzi (key -> value). Absent = none yet. */
   profile?: Record<string, unknown>;
+  /** Link T61: his own devices' dock state; SLC offers Remote view only when a phone is fresh-docked. Absent = none reported. */
+  devices?: Array<{ device_id: string; os: string | null; dock: { enabled: boolean; connected: boolean; docked: boolean; at: string; fresh: boolean } }>;
+}
+
+/** Link T61: his devices' dock state, from memory (never fails the pack). */
+function remoteDevices(clientNumber: string, userId: number): { devices?: DayPack['devices'] } {
+  try {
+    const list = devicesOf(clientNumber, userId);
+    return list.length ? { devices: list } : {};
+  } catch { return {}; }
 }
 
 /** Link T12, approved by the founder 5 Nov. The desktop app builds ahead, so a field in the pack is a live feature. */
@@ -590,6 +601,7 @@ export async function buildDayPack(clientNumber: string, userId: number, opts: {
     brief: { blocks: toDeviceBlocks(facts) },
     missing: facts.missing,
     ...phase2, ...drafts, ...meeting, ...recorded, ...profile, ...risks, ...operator, ...decisions, ...jobs,
+    ...remoteDevices(clientNumber, userId),
     ...(situation ? { situation } : {}),
     ...(ap.review ? { review: ap.review } : {}),
     ...(ap.scorecard ? { scorecard: ap.scorecard } : {}),
