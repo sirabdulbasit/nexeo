@@ -137,17 +137,35 @@ router.post('/act', async (req: Request, res: Response) => {
   }
 });
 
+/** T64 `space=both`: one list, the two wikis taking turns (personal first: it is about him), at most 5. Exported for tests. */
+export function mergeSpaces<A, B>(personal: A[], official: B[], max = 5): Array<A | B> {
+  const out: Array<A | B> = [];
+  for (let i = 0; out.length < max && (i < personal.length || i < official.length); i += 1) {
+    if (i < personal.length) out.push(personal[i]);
+    if (out.length < max && i < official.length) out.push(official[i]);
+  }
+  return out;
+}
+
 /** Functional Charter, contract "Knowledge": wiki excerpts as facts. Suzi's model writes the words. */
 router.get('/knowledge', async (req: Request, res: Response) => {
   const who = await activeUser(req, res);
   if (!who) return;
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-  // Client Owned Data (charter, 19 Nov): his knowledge is in his vault; Suzi reads it on the Mac.
-  if ((await knowledgeModelOf(who.tenantId, who.userId)) === 'external') { res.json(externalKnowledgeBody()); return; }
+  // Link T64 (both AGREE 29 Nov): space=official (default, today's answer) | personal (his personal wiki) | both.
+  const space = req.query.space === undefined ? 'official' : String(req.query.space);
+  if (!['official', 'personal', 'both'].includes(space)) { res.status(400).json({ error: 'space is official, personal or both' }); return; }
+  // Client Owned Data (charter, 19 Nov): his official knowledge is in his vault; Suzi reads it on the Mac. His personal
+  // wiki stays in Nexeo for him (T64), so `personal` and the personal half of `both` are still served.
+  const external = (await knowledgeModelOf(who.tenantId, who.userId)) === 'external';
+  if (external && space === 'official') { res.json(externalKnowledgeBody()); return; }
   if (!q) { res.status(400).json({ error: 'q is required' }); return; }
   try {
-    const results = await searchKnowledge(who.tenantId, who.userId, q);
-    log.info('knowledge served', { userId: who.userId, clientNumber: who.tenantId, results: results.length });
+    const { searchPersonal } = await import('../services/suzi/suziPersonal');
+    const official = space === 'personal' || external ? [] : (await searchKnowledge(who.tenantId, who.userId, q)).map((r) => ({ ...r, space: 'official' as const }));
+    const personal = space === 'official' ? [] : (await searchPersonal(who.tenantId, who.userId, q)).map(({ entry, ...r }) => ({ ...r, kind: entry.kind, folder: entry.folder, ...(entry.official ? { official: entry.official } : {}) }));
+    const results = mergeSpaces(personal, official);
+    log.info('knowledge served', { userId: who.userId, clientNumber: who.tenantId, space, results: results.length });
     res.json(results);
   } catch (err: any) {
     log.warn('knowledge failed', { userId: who.userId, error: err?.message });

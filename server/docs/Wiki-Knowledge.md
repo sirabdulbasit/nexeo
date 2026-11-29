@@ -1147,11 +1147,26 @@ Laptop)". SLC (Suzi Laptop Client) and SMC (Suzi Mobile Client) no longer show t
 - **Never stored:** pictures, face data, embeddings. Item fields other than name/where are refused, not dropped.
 - **Verified:** tests (tests/t63Places.test.ts) pin text-only, the limits, the upsert, the stays-in-Nexeo rule and that the audit carries no text. **Not verified:** SMC's first real `place.put`.
 
-### 0.38 A personal wiki beside the official one (founder 29 Nov 2026, link T64; PROPOSED, NOT BUILT)
+### 0.38 A personal wiki beside the official one (founder 29 Nov 2026, link T64; both AGREE 29 Nov; built D-347)
 
 - **Founder:** two wikis with the same structure: the official wiki (today's) and a personal wiki (new), private to one user, hosted in Nexeo. Personal content: Me, Family, Home, Vehicles, Preferences, Aims, People. Overlap is one entity linked, never copied.
 - **Nexeo's proposal (link 2323335, awaiting Suzi's AGREE):** a second `space` column on `wiki_pages` and `wiki_sources` (`official` default, `personal`), with the note-title key per space. A personal entry is one note citing one record source. Personal rows are always private to the user. A shared note may never cite them (`mayCite`). Nexeo's own jobs do not read them. They are kept in Nexeo for Client Owned Data, and left out of the Drive export. Ops `personal.put/get/list/remove/forget`; the knowledge route gets `space=official|personal|both`; pack `personal{}`. `memory.*` moves in once both devices switch. Details in NEXEO_SUZI_AGREEMENT.md § T64.
-- **Built / verified:** nothing yet.
+- **Agreed** by the founder through Suzi-Mac-Builder, 29 Nov 21:52, as proposed.
+- **Storage changed from the proposal, for the privacy rule (the contract is unchanged):**
+  - It is a table of its own, `wiki_personal_entries`, not a `space` column. About 119 files read `wiki_pages`, and every one would have had to filter a column; one miss would have put his personal life into Brain's jobs. Now no existing reader can see it.
+  - One row per entry holds the note (title, text, facts as properties, the link) and its source (device, time).
+  - The title is unique per folder, like a file.
+  - A user's rows go when the user is deleted (FK cascade).
+  - Migration `20261129_wiki_personal_entries`.
+- **Code:** `server/src/services/suzi/suziPersonal.ts` (ops, pack part, search, link resolve). Wired in through the `suziAct` branch (never in `suzi_act_log`; put, remove and forget audited without text), `dayPack` (`personal`) and the knowledge route (`space`).
+- **Prevention:** `tests/t64Personal.test.ts` (21 tests) fails the build if:
+  - any file other than `suziPersonal.ts` reads or writes the table in SQL;
+  - anything other than suziAct, dayPack or the gateway routes imports it;
+  - any statement is not keyed by his client and user.
+
+  Mutation-checked: dropping the user key, skipping the link check, or a second reader each turns it red.
+- **Not built:** reading it on the Wiki screen; the one-time move of `memory.*` and `personal.*` keys (after both devices say they have switched); vector search (the personal search matches words; no model runs).
+- **Ledger (§0.4):** `wiki_personal_entries` is a Wiki table (`wikiLedger.ts`, kind `wiki`, now 7 tables).
 
 ## 1. Owner direction (2026-11-12)
 

@@ -38,6 +38,7 @@ export const WIKI_LEDGER: Record<string, LedgerEntry> = {
   "wiki_pages": { kind: 'wiki', to: "The Wiki itself" },
   "wiki_source_marks": { kind: 'wiki', to: "The Wiki itself: what is known about a source beyond its text (needs him, rule applied, handled)" },
   "wiki_sources": { kind: 'wiki', to: "The Wiki itself: the text notes were learned from" },
+  "wiki_personal_entries": { kind: 'wiki', to: "The Wiki itself: his personal wiki (T64, 29 Nov 2026), private to him; read only by suziPersonal.ts" },
   // Person and company notes (B2)
   "entities": { kind: 'knowledge', to: "Person and company notes (B2)" },
   "entity_links": { kind: 'knowledge', to: "Person and company notes (B2)" },

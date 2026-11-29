@@ -68,7 +68,8 @@ describe('Wiki first: the ledger of every store', () => {
     expect(count('setup')).toBeLessThanOrEqual(24);
     expect(count('working')).toBeLessThanOrEqual(10);
     // 6 since 13 Nov: the marks on a source (wiki_source_marks) are part of the Wiki.
-    expect(count('wiki')).toBe(6);
+    // 7 since 29 Nov: his personal wiki (wiki_personal_entries, link T64) is part of the Wiki.
+    expect(count('wiki')).toBe(7);
     expect(OUTSIDE_KINDS).toEqual(['knowledge', 'trail', 'setup']);
   });
 

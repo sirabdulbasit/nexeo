@@ -35,8 +35,9 @@ import { OPERATOR_OPS, runOperatorOp } from './suziOperator';
 import { SPEECH_OPS, runSpeechOp } from './suziSpeech';
 import { REMOTE_OPS, runRemoteOp } from './suziRemote';
 import { PLACE_OPS, runPlaceOp } from './suziPlaces';
+import { PERSONAL_OPS, runPersonalOp } from './suziPersonal';
 
-export const ACT_OPS = ['proposal.dismiss', 'item.advise', 'seen.update', 'advice.feedback', 'job.run_now', 'task.update', 'task.create', 'task.followup', 'email.delegate', 'rule.set', 'rule.remove', 'whatsapp.to_user', ...EMAIL_OPS, ...GAP_OPS, ...CALENDAR_OPS, ...MEETING_OPS, ...DELEGATION_OPS, ...W1_OPS, ...OPERATOR_OPS, ...SPEECH_OPS, ...REMOTE_OPS, ...PLACE_OPS] as const;
+export const ACT_OPS = ['proposal.dismiss', 'item.advise', 'seen.update', 'advice.feedback', 'job.run_now', 'task.update', 'task.create', 'task.followup', 'email.delegate', 'rule.set', 'rule.remove', 'whatsapp.to_user', ...EMAIL_OPS, ...GAP_OPS, ...CALENDAR_OPS, ...MEETING_OPS, ...DELEGATION_OPS, ...W1_OPS, ...OPERATOR_OPS, ...SPEECH_OPS, ...REMOTE_OPS, ...PLACE_OPS, ...PERSONAL_OPS] as const;
 const STALE_RUNNING_MS = 5 * 60_000;
 
 export interface ActRequest {
@@ -64,7 +65,7 @@ const fingerprint = (op: string, args: unknown) =>
 function statusOf(error: string): 400 | 403 | 404 | 409 {
   if (error === 'not_found') return 404;
   if (error === 'needs_confirmation' || error === 'not_allowed' || error === 'unsigned') return 403;
-  if (error === 'rejected' || error === 'not_organizer' || error === 'rule_removed' || error === 'clash' || error === 'not_docked') return 409;
+  if (error === 'rejected' || error === 'not_organizer' || error === 'rule_removed' || error === 'clash' || error === 'not_docked' || error === 'entry_exists') return 409;
   return 400;
 }
 
@@ -235,6 +236,27 @@ export async function act(clientNumber: string, userId: number, req: ActRequest)
         subjectId: out.ok ? String((out.item as any)?.place_id ?? req.args?.place_id ?? '') || null : null,
         result: out.ok ? 'success' : 'failure',
         details: { audit_id: auditId, device_id: req.device_id ?? null, signature_verified: req.signature_verified === true,
+          ...(out.ok ? {} : { error: out.error }) },
+      });
+    }
+    if (out.ok) return { status: 200, body: { ok: true, audit_id: auditId, item: out.item } };
+    return { status: statusOf(out.error), body: { ok: false, audit_id: auditId, error: out.error, ...(out.detail ? { detail: out.detail } : {}) } };
+  }
+
+  // Link T64 personal wiki (both AGREE 29 Nov): his own life, private to him. Never in suzi_act_log (it would copy his
+  // words into a second table); put, remove and forget are audited without any text; get and list write nothing.
+  if ((PERSONAL_OPS as readonly string[]).includes(req.op)) {
+    const out = await runPersonalOp(clientNumber, userId, req.op, req.args ?? {}, {
+      signatureVerified: req.signature_verified === true, deviceId: req.device_id ?? null, idempotencyKey: key,
+    });
+    const auditId = `personal-${crypto.randomUUID()}`;
+    if (!(out.ok && (req.op === 'personal.get' || req.op === 'personal.list'))) {
+      await audit({
+        clientNumber, actorId: userId, actorKind: 'user', action: `suzi.act.${req.op}`, subjectType: 'personal_entry',
+        subjectId: out.ok ? String((out.item as any)?.entry_id ?? (typeof req.args?.entry_id === 'string' ? req.args.entry_id : '')) || null : null,
+        result: out.ok ? 'success' : 'failure',
+        details: { audit_id: auditId, device_id: req.device_id ?? null, signature_verified: req.signature_verified === true,
+          ...(req.op === 'personal.forget' && out.ok ? { removed: (out.item as any)?.removed ?? 0 } : {}),
           ...(out.ok ? {} : { error: out.error }) },
       });
     }

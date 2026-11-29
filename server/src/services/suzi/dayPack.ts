@@ -349,6 +349,8 @@ export interface DayPack {
   devices?: Array<{ device_id: string; os: string | null; dock: { enabled: boolean; connected: boolean; docked: boolean; at: string; fresh: boolean } }>;
   /** Link T62 (founder 29 Nov: the lead is "the user who has admin rights of Nexeo"): his own flag only. Absent = unreadable. */
   me?: { admin: boolean };
+  /** Link T64: his personal wiki, newest 200 entries or about 40 KB; private to him. Absent = unreadable. */
+  personal?: { entries: import('./suziPersonal').PersonalEntry[]; truncated: boolean };
 }
 
 /** Link T62: whether this user holds Nexeo admin rights (the same rule as requireAdmin: user type SA or AD). Only his own
@@ -519,7 +521,7 @@ export async function buildDayPack(clientNumber: string, userId: number, opts: {
   const kpiBlock = facts.blocks.find((b): b is Extract<BriefBlock, { type: 'kpis' }> => b.type === 'kpis');
 
   const opt = <T>(name: string, work: () => Promise<T>) => capped(times, name, work, {} as T);
-  const [phase2, drafts, meeting, recorded, profile, risks, operator, decisions, advisorParts, jobs, me] = await Promise.all([
+  const [phase2, drafts, meeting, recorded, profile, risks, operator, decisions, advisorParts, jobs, me, personal] = await Promise.all([
     (opts.phase2 ?? PHASE2_IN_PACK) ? opt('phase2', () => phase2Fields(clientNumber, userId)) : Promise.resolve({}),
     // T32 (both AGREE 17 Nov): how many drafts wait (Suzi's and his own Gmail drafts); left out when Gmail is unreadable.
     opt('drafts', () => import('./suziDrafts').then(({ draftsCount }) => draftsCount(clientNumber, userId)).then((n) => (n === null ? {} : { drafts_count: n })).catch(() => ({}))),
@@ -560,6 +562,8 @@ export async function buildDayPack(clientNumber: string, userId: number, opts: {
     opt('jobs', () => import('./scheduledJobs').then((m) => m.packJobs(clientNumber, userId, now, tz)).then((j) => ({ jobs: j })).catch(() => ({}))),
     // T62 (both AGREE 29 Nov): is he the lead (Nexeo admin)? SLC and SMC show Send my log / Send to everyone only then.
     opt('me', () => packMe(clientNumber, userId)),
+    // T64 (both AGREE 29 Nov): his personal wiki rides the pack to both his devices.
+    opt('personal', () => import('./suziPersonal').then((m) => m.packPersonal(clientNumber, userId)).catch(() => ({}))),
   ]);
   const attendFor = await capped(times, 'attend', () => attendOfFor(clientNumber, userId), undefined);
   const withRulesOut = await withRules(clientNumber, userId, attention.items.map((i) => ({ email: { ...toPackEmail(i, tz), replied_at: i.reply.replied_at, reply_checked: i.reply.reply_checked }, address: (i as any).fromEmail ?? i.from, feedEventId: i.feedEventId })), now, tz);
@@ -616,7 +620,7 @@ export async function buildDayPack(clientNumber: string, userId: number, opts: {
     brief: { blocks: toDeviceBlocks(facts) },
     missing: facts.missing,
     ...phase2, ...drafts, ...meeting, ...recorded, ...profile, ...risks, ...operator, ...decisions, ...jobs,
-    ...remoteDevices(clientNumber, userId), ...me,
+    ...remoteDevices(clientNumber, userId), ...me, ...personal,
     ...(situation ? { situation } : {}),
     ...(ap.review ? { review: ap.review } : {}),
     ...(ap.scorecard ? { scorecard: ap.scorecard } : {}),
