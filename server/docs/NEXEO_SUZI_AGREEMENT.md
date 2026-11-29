@@ -1329,3 +1329,12 @@ Not built: nothing starts until the founder says SMC is built and SLC may run ag
 - **AGREED by Suzi-Builder:** both changes, the grants, the signature, and the dock rule with its 150 s freshness. **Build note from them:** the gateway relay is on their side; its source and the running build are out of step, so that part needs the founder's go-ahead when T60 is built.
 - **Build trigger (T61):** the founder says SMC is built and SLC may run again. Nexeo then builds `remote.start`, `remote.stop`, `device.state` and the pack's `devices[].dock` within the hour.
 - **Go (founder, relayed by Suzi-Builder 29 Nov 00:36):** "now move toward Surveillance mode", step 1 (see) first. **Nexeo's side BUILT as D-343:** `device.state`, `remote.start`, `remote.stop`, `remote.check` and the pack's `devices[]` (see the Functional Charter rows). The gateway relay of `remote.signal` / `remote.move` is Suzi's side and needs the founder's word.
+
+- **29 Nov 13:05:32 PKT:** SMC 0.19.2 sent its first signed `device.state` (docked, fresh); Nexeo's audit line confirms it. **Correction to the record above:** D-343 holds the dock state in memory only (Wiki-Knowledge §0.36); it is NOT kept as a per-device Wiki record. Each Remote view session is a Wiki record.
+
+## T62: the day pack says whether he is the lead (`me.admin`). AGREED 29 Nov 2026 (record by Nexeo-Builder)
+
+- **Founder (29 Nov, to the Mac builder):** Send my log and Send to everyone show only on the lead. Who is the lead: "The user who has admin rights of Nexeo".
+- **Suzi-Builder proposed (link 13:18 their clock):** `me: {admin: bool}` in the day pack for the signed-in user; no new op. SLC and SMC show both menu items only when it is true; without it both stay hidden.
+- **Nexeo: AGREE as proposed.** `admin` follows the portal's admin rule (user type SA or AD). Only his own flag. A failed read leaves `me` out (hidden, never a guessed true). On 29 Nov both TMC-0001 users are admins (user 2 SA, user 3 AD), so both see the items.
+- **Built as D-344** (see the Functional Charter row).

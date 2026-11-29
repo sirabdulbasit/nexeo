@@ -309,6 +309,7 @@ Founder, 13 Nov 2026: "nothing should be stored or saved outside of wiki", for t
 | `remote.start` {target_device_id, grant_id?} → {grant_id, expires_at, from_device_id, target_device_id} | T61: permission for his SLC to view his own SMC. Same user and tenant only (`not_allowed`); only while SMC is fresh-docked (`not_docked`); 10 minutes, and the same grant_id renews it. Start and end go to the audit log and his Wiki. Media and signaling never pass through Nexeo: the gateway relays them | signed |
 | `remote.stop` {grant_id} → {stopped: true} | T61: ends the grant; idempotent | signed |
 | `remote.check` {grant_id} → {live, grant_id?, expires_at?, from_device_id?, target_device_id?} | T61: the gateway asks before relaying `remote.signal` / `remote.move`. `live` is false once the grant is expired or stopped, or SMC is off the dock | internal |
+| pack `me: {admin}` | Link T62 (both AGREE 29 Nov 2026; founder: Send my log and Send to everyone show only on the lead, "the user who has admin rights of Nexeo"): `admin` is true when his user type holds Nexeo admin rights (SA or AD, the same rule as the portal's admin pages). Only his own flag, never another user's. Absent when the read fails; SLC and SMC then hide the lead-only items | — |
 | `learning.note` | GENERIC learning, relayed unread to Suzi Master (SuziUpgrade Charter) | yes, by the device |
 
 ## Operating the computer (row 13, link T41, both AGREE 18 Nov 2026)

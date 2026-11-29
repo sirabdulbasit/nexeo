@@ -21,6 +21,7 @@ import { emailGist } from './emailGist';
 import { rulesDocument, type RulesDocument, type SuziRules } from './suziRules';
 import { recentPeople, type SuziPerson } from './suziPeople';
 import prisma from '../../db/prisma';
+import { getUserTypeConfig } from '../../config/userTypes';
 import { buildDayBriefFacts, loadAttentionEmails, localDate, safeTimezone, type BriefBlock, type DayBriefFacts } from './dayBriefFacts';
 import { listPendingActions, type SuziAction } from './suziActions';
 import { toZonedIso } from './zonedTime';
@@ -346,6 +347,18 @@ export interface DayPack {
   profile?: Record<string, unknown>;
   /** Link T61: his own devices' dock state; SLC offers Remote view only when a phone is fresh-docked. Absent = none reported. */
   devices?: Array<{ device_id: string; os: string | null; dock: { enabled: boolean; connected: boolean; docked: boolean; at: string; fresh: boolean } }>;
+  /** Link T62 (founder 29 Nov: the lead is "the user who has admin rights of Nexeo"): his own flag only. Absent = unreadable. */
+  me?: { admin: boolean };
+}
+
+/** Link T62: whether this user holds Nexeo admin rights (the same rule as requireAdmin: user type SA or AD). Only his own
+ *  flag, never another user's. A read that fails leaves `me` out, and the apps then hide the lead-only items. */
+export async function packMe(clientNumber: string, userId: number): Promise<{ me?: { admin: boolean } }> {
+  try {
+    const u: any = await prisma.user.findFirst({ where: { id: userId, clientNumber } as any, select: { userType: true } as any });
+    if (!u) return { me: { admin: false } };
+    return { me: { admin: getUserTypeConfig(String(u.userType ?? '')).isAdmin } };
+  } catch { return {}; }
 }
 
 /** Link T61: his devices' dock state, from memory (never fails the pack). */
@@ -506,7 +519,7 @@ export async function buildDayPack(clientNumber: string, userId: number, opts: {
   const kpiBlock = facts.blocks.find((b): b is Extract<BriefBlock, { type: 'kpis' }> => b.type === 'kpis');
 
   const opt = <T>(name: string, work: () => Promise<T>) => capped(times, name, work, {} as T);
-  const [phase2, drafts, meeting, recorded, profile, risks, operator, decisions, advisorParts, jobs] = await Promise.all([
+  const [phase2, drafts, meeting, recorded, profile, risks, operator, decisions, advisorParts, jobs, me] = await Promise.all([
     (opts.phase2 ?? PHASE2_IN_PACK) ? opt('phase2', () => phase2Fields(clientNumber, userId)) : Promise.resolve({}),
     // T32 (both AGREE 17 Nov): how many drafts wait (Suzi's and his own Gmail drafts); left out when Gmail is unreadable.
     opt('drafts', () => import('./suziDrafts').then(({ draftsCount }) => draftsCount(clientNumber, userId)).then((n) => (n === null ? {} : { drafts_count: n })).catch(() => ({}))),
@@ -545,6 +558,8 @@ export async function buildDayPack(clientNumber: string, userId: number, opts: {
       return { advice, review, scorecard, seen, outlook };
     }),
     opt('jobs', () => import('./scheduledJobs').then((m) => m.packJobs(clientNumber, userId, now, tz)).then((j) => ({ jobs: j })).catch(() => ({}))),
+    // T62 (both AGREE 29 Nov): is he the lead (Nexeo admin)? SLC and SMC show Send my log / Send to everyone only then.
+    opt('me', () => packMe(clientNumber, userId)),
   ]);
   const attendFor = await capped(times, 'attend', () => attendOfFor(clientNumber, userId), undefined);
   const withRulesOut = await withRules(clientNumber, userId, attention.items.map((i) => ({ email: { ...toPackEmail(i, tz), replied_at: i.reply.replied_at, reply_checked: i.reply.reply_checked }, address: (i as any).fromEmail ?? i.from, feedEventId: i.feedEventId })), now, tz);
@@ -601,7 +616,7 @@ export async function buildDayPack(clientNumber: string, userId: number, opts: {
     brief: { blocks: toDeviceBlocks(facts) },
     missing: facts.missing,
     ...phase2, ...drafts, ...meeting, ...recorded, ...profile, ...risks, ...operator, ...decisions, ...jobs,
-    ...remoteDevices(clientNumber, userId),
+    ...remoteDevices(clientNumber, userId), ...me,
     ...(situation ? { situation } : {}),
     ...(ap.review ? { review: ap.review } : {}),
     ...(ap.scorecard ? { scorecard: ap.scorecard } : {}),
