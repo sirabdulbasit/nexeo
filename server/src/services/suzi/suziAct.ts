@@ -34,8 +34,9 @@ import { ruleRemove, ruleSet } from './suziEmailRules';
 import { OPERATOR_OPS, runOperatorOp } from './suziOperator';
 import { SPEECH_OPS, runSpeechOp } from './suziSpeech';
 import { REMOTE_OPS, runRemoteOp } from './suziRemote';
+import { PLACE_OPS, runPlaceOp } from './suziPlaces';
 
-export const ACT_OPS = ['proposal.dismiss', 'item.advise', 'seen.update', 'advice.feedback', 'job.run_now', 'task.update', 'task.create', 'task.followup', 'email.delegate', 'rule.set', 'rule.remove', 'whatsapp.to_user', ...EMAIL_OPS, ...GAP_OPS, ...CALENDAR_OPS, ...MEETING_OPS, ...DELEGATION_OPS, ...W1_OPS, ...OPERATOR_OPS, ...SPEECH_OPS, ...REMOTE_OPS] as const;
+export const ACT_OPS = ['proposal.dismiss', 'item.advise', 'seen.update', 'advice.feedback', 'job.run_now', 'task.update', 'task.create', 'task.followup', 'email.delegate', 'rule.set', 'rule.remove', 'whatsapp.to_user', ...EMAIL_OPS, ...GAP_OPS, ...CALENDAR_OPS, ...MEETING_OPS, ...DELEGATION_OPS, ...W1_OPS, ...OPERATOR_OPS, ...SPEECH_OPS, ...REMOTE_OPS, ...PLACE_OPS] as const;
 const STALE_RUNNING_MS = 5 * 60_000;
 
 export interface ActRequest {
@@ -217,6 +218,26 @@ export async function act(clientNumber: string, userId: number, req: ActRequest)
         ...(req.op === 'speech.used' ? { seconds: Number(req.args?.seconds) || 0, requests: Number(req.args?.requests) || 0 } : {}),
         ...(out.ok ? {} : { error: out.error }) },
     });
+    if (out.ok) return { status: 200, body: { ok: true, audit_id: auditId, item: out.item } };
+    return { status: statusOf(out.error), body: { ok: false, audit_id: auditId, error: out.error, ...(out.detail ? { detail: out.detail } : {}) } };
+  }
+
+  // Link T63 (both AGREE 29 Nov): places are one Wiki record each, so a place.put is safe to resend by its place_id
+  // (derived from idempotency_key when none is sent). Audit on put and remove (never the text); list writes nothing.
+  if ((PLACE_OPS as readonly string[]).includes(req.op)) {
+    const out = await runPlaceOp(clientNumber, userId, req.op, req.args ?? {}, {
+      signatureVerified: req.signature_verified === true, deviceId: req.device_id ?? null, idempotencyKey: key,
+    });
+    const auditId = `place-${crypto.randomUUID()}`;
+    if (req.op !== 'place.list' || !out.ok) {
+      await audit({
+        clientNumber, actorId: userId, actorKind: 'user', action: `suzi.act.${req.op}`, subjectType: 'place',
+        subjectId: out.ok ? String((out.item as any)?.place_id ?? req.args?.place_id ?? '') || null : null,
+        result: out.ok ? 'success' : 'failure',
+        details: { audit_id: auditId, device_id: req.device_id ?? null, signature_verified: req.signature_verified === true,
+          ...(out.ok ? {} : { error: out.error }) },
+      });
+    }
     if (out.ok) return { status: 200, body: { ok: true, audit_id: auditId, item: out.item } };
     return { status: statusOf(out.error), body: { ok: false, audit_id: auditId, error: out.error, ...(out.detail ? { detail: out.detail } : {}) } };
   }
