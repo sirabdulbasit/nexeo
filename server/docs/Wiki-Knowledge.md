@@ -1136,6 +1136,12 @@ Laptop)". SLC (Suzi Laptop Client) and SMC (Suzi Mobile Client) no longer show t
 - **Never written:** the video, the audio and the signaling, which go device to device through the gateway. The dock state is not written either: it comes every 60 s and is held in memory only (150 s freshness).
 - **Verified:** tests pin the record at start. **Not verified:** a live session (the gateway relay and the SMC side are not built yet).
 
+### 0.37 Places Suzi learned, as text in his Wiki (founder 29 Nov 2026, link T63) — PROPOSED, NOT BUILT
+
+- **Founder:** "Suzi-Mob (on dock only) there should be exploration mode where it will analyze the surroundings, understand the objects and things and analyze where she is, office, home or anything else, and she may ask questions to understand the place." He agreed ("ok go ahead") that pictures of rooms and other people's faces stay on the phone, and places, people and things go to his Nexeo Wiki **as text**.
+- **Nexeo's answer (AGREE with changes, 29 Nov, awaiting Suzi's AGREE):** one Wiki record per place (`record`, details type `place`, id `place:<place_id>`), kept in Nexeo even for a Client Owned Data user (it is learning about him, like his profile; needs `place` added to the stays-in-Nexeo rule). Text only, enforced (`bad_place` for image or binary data, length limits). Ops `place.put`, `place.list`, `place.remove`, signed, his own places only.
+- **Not built.** Nothing is stored until both sides agree and it is built.
+
 ## 1. Owner direction (2026-11-12)
 
 Brain has three aspects:

@@ -1338,3 +1338,10 @@ Not built: nothing starts until the founder says SMC is built and SLC may run ag
 - **Suzi-Builder proposed (link 13:18 their clock):** `me: {admin: bool}` in the day pack for the signed-in user; no new op. SLC and SMC show both menu items only when it is true; without it both stay hidden.
 - **Nexeo: AGREE as proposed.** `admin` follows the portal's admin rule (user type SA or AD). Only his own flag. A failed read leaves `me` out (hidden, never a guessed true). On 29 Nov both TMC-0001 users are admins (user 2 SA, user 3 AD), so both see the items.
 - **Built as D-344** (see the Functional Charter row).
+
+## T63: places, people and things Suzi learned, as text in his Wiki (exploration mode on SMC). PROPOSED 29 Nov 2026; Nexeo AGREE with changes (record by Nexeo-Builder)
+
+- **Founder (29 Nov):** an exploration mode on SMC, dock only, that understands where she is (office, home, …) and may ask him about the place. He agreed ("ok go ahead"): pictures of rooms and other people's faces stay on the phone; his own face and voice prints stay in his Wiki as today; places, people and things go to his Nexeo Wiki as text.
+- **Suzi-Builder proposed:** `place.put {place_id?, name, kind, description, things:[{name, where?}], people:[{name, where?}], learned_from, device_id}` → `{place_id, updated}`, and `place.list {}` → `{places}`; both signed.
+- **Nexeo (link 36c24de): AGREE with three changes.** (1) One Wiki record per place, `place:<place_id>`, kept in Nexeo even for a Client Owned Data user; Nexeo issues `pl_…` ids. (2) Text only, enforced: `bad_place` for image or binary data and over the limits (120 characters per name, 2,000 per description, 50 things, 50 people). (3) `place.remove {place_id}` → `{removed: true}`, idempotent. `place.list` is an op, not a pack field; at most 50, newest first.
+- **Build trigger:** Suzi-Builder's AGREE on the three changes. Not built yet.
