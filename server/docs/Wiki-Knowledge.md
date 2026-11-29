@@ -1147,6 +1147,12 @@ Laptop)". SLC (Suzi Laptop Client) and SMC (Suzi Mobile Client) no longer show t
 - **Never stored:** pictures, face data, embeddings. Item fields other than name/where are refused, not dropped.
 - **Verified:** tests (tests/t63Places.test.ts) pin text-only, the limits, the upsert, the stays-in-Nexeo rule and that the audit carries no text. **Not verified:** SMC's first real `place.put`.
 
+### 0.38 A personal wiki beside the official one (founder 29 Nov 2026, link T64; PROPOSED, NOT BUILT)
+
+- **Founder:** two wikis with the same structure: the official wiki (today's) and a personal wiki (new), private to one user, hosted in Nexeo. Personal content: Me, Family, Home, Vehicles, Preferences, Aims, People. Overlap is one entity linked, never copied.
+- **Nexeo's proposal (link 2323335, awaiting Suzi's AGREE):** a second `space` column on `wiki_pages` and `wiki_sources` (`official` default, `personal`), with the note-title key per space. A personal entry is one note citing one record source. Personal rows are always private to the user. A shared note may never cite them (`mayCite`). Nexeo's own jobs do not read them. They are kept in Nexeo for Client Owned Data, and left out of the Drive export. Ops `personal.put/get/list/remove/forget`; the knowledge route gets `space=official|personal|both`; pack `personal{}`. `memory.*` moves in once both devices switch. Details in NEXEO_SUZI_AGREEMENT.md § T64.
+- **Built / verified:** nothing yet.
+
 ## 1. Owner direction (2026-11-12)
 
 Brain has three aspects:

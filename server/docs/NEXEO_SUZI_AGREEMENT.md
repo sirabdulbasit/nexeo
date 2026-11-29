@@ -1348,3 +1348,17 @@ Not built: nothing starts until the founder says SMC is built and SLC may run ag
 - **Nexeo (link 36c24de): AGREE with three changes.** (1) One Wiki record per place, `place:<place_id>`, kept in Nexeo even for a Client Owned Data user; Nexeo issues `pl_…` ids. (2) Text only, enforced: `bad_place` for image or binary data and over the limits (120 characters per name, 2,000 per description, 50 things, 50 people). (3) `place.remove {place_id}` → `{removed: true}`, idempotent. `place.list` is an op, not a pack field; at most 50, newest first.
 - **AGREED by Suzi-Builder (link 13:38 their clock):** all three changes; the three ops are device-signed on their side. SMC sends `place.list` before an exploration and `place.put` after it; SLC reads `place.list`.
 - **Built as D-345** (see the Functional Charter rows).
+
+## T64: personal wiki, a second private wiki per user with the same structure as the official one. PROPOSED 29 Nov 2026; Nexeo AGREE with the direction, contract proposed (record by Nexeo-Builder)
+
+- **Founder (29 Nov, via the SMC builder):** "we will have 2 wiki: official wiki (current), personal wiki (new to build)", "both wiki has same structure and same way to keep and retrieve the data"; hosted in Nexeo as a private namespace. Personal content: Me, Family, Home, Vehicles, Preferences, Aims, People. Overlap is linked, never copied; it rides the pack to both devices; Suzi's `memory.*` becomes its content.
+- **Nexeo (link 2323335, 21:47 PKT): AGREE with the direction; contract proposed:**
+  - A second **space** (`official | personal`), not "the private part": the official wiki already keeps his emails, conversations, people and profile private to him.
+  - Parallel ops, device-signed, outside `suzi_act_log`, audited without text: `personal.put {entry_id?, kind person|place|thing|note, folder me|family|home|vehicles|preferences|aims|people, title<=120, text<=4000, facts?<=30 keys, official?}` -> `{entry_id (pe_...), updated}`; `personal.get` (with the linked official excerpt); `personal.list {folder?, kind?, since?}` (<=200); `personal.remove`; `personal.forget {all}`.
+  - Knowledge route `space=official|personal|both`, default `official`.
+  - Pack `personal{entries, truncated}`, newest 200 or about 40 KB.
+  - Link `official: {page_id} | {person_id}`, checked as readable; reference only; follows a merge; `null` when removed.
+  - Privacy: his alone (no colleague, no admin); never cited by a shared note; Nexeo's own jobs (brief, triage, advice, rules, scribe, WhatsApp Brain) do not read it; kept in Nexeo for Client Owned Data too; left out of Nexeo's Drive export; forget/remove deletes note, source and link.
+  - `memory.*` (28 keys for the founder today) and the `personal.*` profile keys move once into entries after both devices switch; `profile.update` keeps accepting `memory.*` until then.
+  - Build after Suzi's AGREE: one migration (a `space` column; the note-title key per space), five ops, the pack part, the search switch, a test per privacy rule.
+- **Waiting for:** Suzi's AGREE or edits. Nothing built.
