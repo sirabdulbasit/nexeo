@@ -116,7 +116,8 @@ export async function departmentHeads(clientNumber: string): Promise<Array<{ ema
 export async function keptAdvice(clientNumber: string, userId: number, kind: ItemKind, id: string, now: Date = new Date()): Promise<ItemAdvice | null> {
   await loadKept(clientNumber, userId);
   const v = cache.get(`${clientNumber}|${userId}|${kind}|${String(id).trim().slice(0, 120)}`);
-  return v && now.getTime() - Date.parse(v.advice.made_at) < CACHE_MS ? v.advice : null;
+  // Only advice made under today's instructions: an older one may name nobody, or someone the new advice would not.
+  return v && v.state.endsWith(`|${ADVICE_VERSION}`) && now.getTime() - Date.parse(v.advice.made_at) < CACHE_MS ? v.advice : null;
 }
 
 export async function gather(clientNumber: string, userId: number, kind: ItemKind, id: string): Promise<Gathered | null> {

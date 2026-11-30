@@ -157,4 +157,12 @@ describe('T24 extend: department heads', () => {
     expect(await keptAdvice('T', 3, 'email', 'th1', now)).toBeNull();
     expect(llm).toHaveBeenCalledTimes(1);
   });
+  it('H4: advice made under older instructions is not used', async () => {
+    const llm = vi.fn(async () => J({ what: 'Delegate to Salman Sohail: invoice due', how: ['Forward it'], suggest: { action: 'delegate', person: 'person:2' }, rests_on: ['item'] }));
+    // The same item, gathered with a state that a v3 answer would have carried: the key matches, the version does not.
+    await itemAdvise('T', 2, { kind: 'email', id: 'th2' }, { llm, gather: (async () => ({ ...G2(), id: 'th2' })) as any, now });
+    expect(await keptAdvice('T', 2, 'email', 'th2', now)).not.toBeNull();
+    const src = (await import('fs')).readFileSync(require('path').join(__dirname, '../src/services/suzi/itemAdvice.ts'), 'utf8');
+    expect(src).toMatch(/v\.state\.endsWith\(`\|\$\{ADVICE_VERSION\}`\)/);
+  });
 });
