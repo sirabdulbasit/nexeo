@@ -328,6 +328,9 @@ export function ruleForwardKey(clientNumber: string, userId: number, messageId: 
 }
 
 /** F-2.3: the forward goes through the send gate; the task comes only after it has gone. */
+/** The same email is not delegated again to the same person within this long (a second click, a second confirmation). */
+export const DELEGATE_AGAIN_MS = 30 * 60_000;
+
 export async function emailDelegate(clientNumber: string, userId: number, a: Args, confirmed: boolean, gate: SendGate): Promise<Result> {
   if (!confirmed) return fail('needs_confirmation');
   const threadId = text(a.email_id) || text(a.thread_id);
@@ -346,6 +349,22 @@ export async function emailDelegate(clientNumber: string, userId: number, a: Arg
   const person = await personById(clientNumber, userId, personId);
   if (!person) return fail('not_found', 'no such person');
   if (!person.email) return fail('no_email', 'delegating needs the person\'s email on record');
+  // 30 Nov 2026: the Tridorian invoice went to Salman twice, 49 s apart (two confirmations reached Nexeo), and two
+  // tasks were made. The same email to the same person is sent once per DELEGATE_AGAIN_MS by a click; a rule's
+  // forward is per message and has its own claim below.
+  if (!gate.byRule) {
+    const prev = await prisma.$queryRawUnsafe<Array<{ at: Date }>>(
+      `SELECT created_at AS at FROM agent_actions
+        WHERE client_number = $1 AND user_id = $2 AND input->'delegate'->>'thread_id' = $3 AND lower(input->'delegate'->>'person_email') = $4
+          AND output->'send'->>'state' IN ('held', 'sending', 'sent') AND created_at > $5
+        ORDER BY created_at DESC LIMIT 1`,
+      clientNumber, userId, threadId, person.email.toLowerCase(), new Date(Date.now() - DELEGATE_AGAIN_MS),
+    ).catch(() => []);
+    if (prev[0]) {
+      const min = Math.max(1, Math.round((Date.now() - new Date(prev[0].at).getTime()) / 60_000));
+      return fail('already_delegated', `this email already went to ${person.name} ${min} min ago`);
+    }
+  }
   const fwd = await forwardEmail(clientNumber, userId, { thread_id: threadId, to: person.email, text: text(a.note) });
   if (!fwd.ok) return fwd;
   const draftId = (fwd.item as any).draft_id;

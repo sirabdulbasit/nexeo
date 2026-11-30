@@ -161,11 +161,11 @@ export type HistoryAnswer =
 
 export async function taskHistory(clientNumber: string, userId: number, id: string, opts: { all?: boolean; asc?: boolean } = {}): Promise<HistoryAnswer> {
   const item = id && id.length <= 100
-    ? await prisma.openItem.findFirst({ where: { id, clientNumber, userId }, select: HISTORY_SELECT })
+    ? await prisma.openItem.findFirst({ where: { id, clientNumber, userId }, select: { ...HISTORY_SELECT, title: true, delegateeEmail: true } })
     : null;
   if (!item) return { ok: false, error: 'not_found', detail: 'no such task' };
   let checked = true;
   const status = await statusRowsFor(clientNumber, userId, [id]).catch(() => { checked = false; return new Map<string, StatusRow[]>(); });
-  const replies = await taskReplies(clientNumber, userId, [{ id, metadata: (item as any).metadata }]).catch(() => { checked = false; return new Map<string, TrailEntry[]>(); });
+  const replies = await taskReplies(clientNumber, userId, [{ id, metadata: (item as any).metadata, title: (item as any).title, delegateeEmail: (item as any).delegateeEmail }]).catch(() => { checked = false; return new Map<string, TrailEntry[]>(); });
   return { ok: true, history: historyOf(item as Item, status.get(id) ?? [], userId, { ...opts, replies: replies.get(id) ?? [] }), checked };
 }

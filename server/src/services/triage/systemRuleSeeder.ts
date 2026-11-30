@@ -15,6 +15,7 @@
 import prisma from '../../db/prisma';
 import createLogger from '../../utils/logger';
 import type { Predicate } from './ruleEngineService';
+import { AUTO_REPLY_SUBJECT_SOURCE } from './autoReply';
 
 const log = createLogger('system-rule-seeder');
 
@@ -48,9 +49,9 @@ const SYSTEM_RULES: SeedRule[] = [
     description: 'Vacation/OOO bots — log & skip; the user already knows the human is away.',
     priority: 20,
     predicate: {
+      // The one definition (autoReply.ts), shared with the Wiki emails the day pack reads.
       any: [
-        { field: 'subject', op: 'matches', value: '(out of office|out-of-office|on vacation|on leave|away from (the |my )?desk|automatic reply|auto-?reply)' },
-        { field: 'subject', op: 'startsWith', value: 'auto:' },
+        { field: 'subject', op: 'matches', value: AUTO_REPLY_SUBJECT_SOURCE },
       ],
     },
     action: { decision: 'auto_ack', ackNote: 'OOO auto-reply — logged.' },

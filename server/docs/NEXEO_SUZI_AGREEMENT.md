@@ -1378,3 +1378,16 @@ Not built: nothing starts until the founder says SMC is built and SLC may run ag
 **The advice behind it:** the advice on an email is now also shown the company's department heads (from the directory in the Wiki, his contacts only), so for the Tridorian invoice it says "Forward to Salman Sohail" (head of Finance), and the chips show him.
 
 **The skipped candidate from 6 Nov (diagnosed):** asad.ahmed@tmcltd.com ("Asad Ahmed Taj"), delegated once on 12 Jun through the old delegation log, is not one of the founder's contacts, so he could not be offered. Since his own assigns through Suzi, every answer from 25 to 29 Nov had 3 suggestions and 0 skipped (7 of 7 in the logs). Nothing to fix.
+
+## T65: analyze before showing (founder principle 30 Nov 2026). PROPOSED by Nexeo 30 Nov; parts built Nexeo-side only (record by Nexeo-Builder)
+
+**Asked (link 20261130-194500-suzi.md, the founder 19:30):** *"before sharing, you (or Nexeo) should analyze it."* Salman's out-of-office answering the Tridorian invoice (delegated, due today) was shown as a card; Suzi asked for (1) automatic replies kept off the board, and (2) an out-of-office that answers a delegation raised as advice on the original item. Suzi asked which fields Nexeo adds.
+
+**Built, Nexeo-side, no contract change (D-350):**
+- Automatic replies never enter `emails[]` or `fyi[]` (one shared definition with the triage rule). **No `auto_reply` marker is needed:** SLC never receives them.
+- An automatic reply from the person a task went to reaches that task: `GET /v1/task-history` shows it as `change: "automatic reply"` with its text as `note`; the task's `item.advise` then says what to do (live: "Give to Muhammad Mohsin Raza (Manager Account & Finance): Salman Sohail is out of office, and this invoice is due today", button `task.update assign`).
+- `email.delegate` of the same email to the same person within 30 minutes answers `already_delegated` ("this email already went to X N min ago"): one new error code for SLC to show as it is.
+
+**Proposed, needs both sides' AGREE before it is built:**
+- **P1. A watched task comes back to him when its person is away.** Today a task he gave to someone is "watch only" and is not in `actions[]` (CL-092), so the advice above is seen only if he opens the task. Proposal: while the latest entry from the task's person is an automatic reply after the task went, and the task is not closed, the task is in `actions[]` again with `away: {person_name, said, at}` (said = the reply's first 200 characters). It leaves again when the person writes a real reply, or when he reassigns or closes it.
+- **P2. An email not judged yet is held back, not shown.** Today an email with no judgment is shown as needing him (the W-1.E safe default: never hidden); the out-of-office was on his board for 12 minutes before it was judged. Proposal: an email not judged yet waits up to 20 minutes, then is shown with `judged: false` if it still has no judgment. Nothing he must answer disappears; it arrives analyzed or marked as not analyzed.

@@ -44,7 +44,7 @@ export interface SuziAction { proposals?: PackProposal[]; id: string; title: str
   /** T53: the follow-up Nexeo sent the task's people one day before the deadline, and how they answered. */
   chase?: PackChase }
 
-const ITEM_SELECT = { id: true, title: true, priority: true, status: true, dueDate: true, updatedAt: true, sourceFeed: true, sourceRef: true, sourceFeedEventId: true, ...HISTORY_SELECT } as const;
+const ITEM_SELECT = { id: true, title: true, priority: true, status: true, dueDate: true, updatedAt: true, sourceFeed: true, sourceRef: true, sourceFeedEventId: true, delegateeEmail: true, ...HISTORY_SELECT } as const;
 
 /** An open item as Suzi sees it. `owner` is the delegate when delegated, else 'me'. */
 function toSuziAction(r: any, tz: string, today: string, userId: number, status: StatusRow[] = [], replies: TrailEntry[] = []): SuziAction {

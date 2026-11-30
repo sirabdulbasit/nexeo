@@ -11,6 +11,7 @@
  * email sources at read time: a history entry {change: "reply"}, the pack's emails[].task_id, and the "actions"
  * flag in /v1/changes. A reply never changes the task's status (the user decides).
  */
+import { isAutoReplySubject, bareSubject } from '../triage/autoReply';
 import prisma from '../../db/prisma';
 
 export const TRAIL_MAX = 200;
@@ -97,7 +98,7 @@ const nameOf = (s: string) => (s.includes('<') ? s.slice(0, s.indexOf('<')).repl
  * Replies on the linked threads of these tasks: emails from anyone but him, after the task email went.
  * Map task id → reply entries, newest first. A read that fails gives an empty map (the task stands without them).
  */
-export async function taskReplies(clientNumber: string, userId: number, items: Array<{ id: string; metadata?: unknown }>): Promise<Map<string, TrailEntry[]>> {
+export async function taskReplies(clientNumber: string, userId: number, items: Array<{ id: string; metadata?: unknown; title?: string | null; delegateeEmail?: string | null }>): Promise<Map<string, TrailEntry[]>> {
   const out = new Map<string, TrailEntry[]>();
   const links: Array<{ item: string; thread: string; since: string }> = [];
   for (const it of items) for (const t of threadsOf(it.metadata)) links.push({ item: it.id, thread: t.thread_id, since: t.since });
@@ -122,6 +123,39 @@ export async function taskReplies(clientNumber: string, userId: number, items: A
         thread_id: r.thread_key, email_id: r.external_id, from: addressOf(from),
       });
       out.set(l.item, list);
+    }
+  }
+  // Founder 30 Nov (relayed by Suzi 19:33): an out-of-office often starts a thread of its own ("Out of office Re: Fwd:
+  // …" is not threaded by Gmail), so it never reached the task it answers. An automatic reply FROM the person the task
+  // went to, after it went, on the same subject, is that task's too.
+  const want = items.map((it) => {
+    const m: any = it.metadata ?? {};
+    const person = String(m?.watch?.email ?? it.delegateeEmail ?? '').trim().toLowerCase();
+    const since = links.filter((l) => l.item === it.id).map((l) => Date.parse(l.since)).filter(Number.isFinite).sort((x, y) => x - y)[0];
+    return { id: it.id, person, subject: bareSubject(it.title), since, threads: new Set(links.filter((l) => l.item === it.id).map((l) => l.thread)) };
+  }).filter((w) => w.person.includes('@') && w.subject.length >= 4 && Number.isFinite(w.since));
+  if (want.length) {
+    const auto = await prisma.$queryRawUnsafe<Array<{ thread_key: string; external_id: string; occurred_at: Date; sender: string | null; title: string | null; body: string | null }>>(
+      `SELECT thread_key, external_id, occurred_at, details->>'from' AS sender, title, left(body_text, ${REPLY_NOTE_MAX}) AS body
+         FROM wiki_sources WHERE client_number = $1 AND user_id = $2 AND kind = 'email' AND occurred_at > $3 AND title ~* '^\\s*(out|auto|vacation|ooo)'
+        ORDER BY occurred_at DESC LIMIT 200`,
+      clientNumber, userId, new Date(Math.min(...want.map((w) => w.since))),
+    ).catch(() => []);
+    for (const r of auto) {
+      if (!isAutoReplySubject(r.title)) continue; // the database only narrows; the one definition decides
+      const from = addressOf(String(r.sender ?? ''));
+      const at = new Date(r.occurred_at).getTime();
+      for (const w of want) {
+        if (from !== w.person || !(at > w.since) || w.threads.has(r.thread_key) || bareSubject(r.title) !== w.subject) continue;
+        const list = out.get(w.id) ?? [];
+        list.push({
+          at: new Date(r.occurred_at).toISOString(), who: nameOf(String(r.sender)).slice(0, 120), change: 'automatic reply',
+          ...(r.body ? { note: String(r.body).replace(/\s+/g, ' ').trim().slice(0, REPLY_NOTE_MAX) } : {}),
+          thread_id: r.thread_key, email_id: r.external_id, from,
+        });
+        list.sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
+        out.set(w.id, list);
+      }
     }
   }
   return out;

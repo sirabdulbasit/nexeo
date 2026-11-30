@@ -10,6 +10,7 @@
  */
 import createLogger from '../../utils/logger';
 import type { SuziEmailRule } from './suziEmailRules';
+import { isAutoReplySubject } from '../triage/autoReply';
 
 const log = createLogger('wiki-emails');
 export const WIKI_EMAIL_WINDOW_DAYS = 7;
@@ -20,9 +21,13 @@ const MAX_FYI = 10;
 type Mark = { kind: string; key?: string; value?: any };
 const attentionOf = (marks: Mark[]) => marks.find((m) => m.kind === 'attention')?.value as { class?: string; reason?: string; why?: string; urgency?: string; point?: string } | undefined;
 
-/** The place an email takes from its marks. */
-export function placeOf(marks: Mark[]): 'email' | 'fyi' | 'none' {
+/**
+ * The place an email takes from its marks. An automatic reply (out of office) never reaches his board, judged or not
+ * (founder 30 Nov: "before sharing, analyze it"): what it means reaches the task it answers instead (taskReplies).
+ */
+export function placeOf(marks: Mark[], subject?: string | null): 'email' | 'fyi' | 'none' {
   if (marks.some((m) => m.kind === 'handled')) return 'none';
+  if (isAutoReplySubject(subject)) return 'none';
   const a = attentionOf(marks);
   if (!a?.class || a.class === 'needs_you') return 'email';
   if (a.class === 'for_your_knowledge') return 'fyi';
@@ -45,7 +50,7 @@ export async function loadWikiEmails(clientNumber: string, userId: number, now =
     const thread = r.threadKey ?? r.id;
     if (seen.has(thread)) continue; // the thread's newest email speaks for it
     seen.add(thread);
-    const place = placeOf(r.marks ?? []);
+    const place = placeOf(r.marks ?? [], r.title);
     if (place === 'none') continue;
     if (place === 'email' ? emails.length >= MAX_EMAILS : fyi.length >= MAX_FYI) continue;
     const src = await readSource(clientNumber, userId, r.id).catch(() => null);
