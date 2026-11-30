@@ -439,3 +439,21 @@ inbound — done (DEF-447, §2d); outbound MCP held (owner 11-12).
 - Re-embedded the 440 touched notes whose search vector still held the old text (the provider refused many calls in bursts; done one at a time, 440 of 441, and the last one's text had not changed).
 
 **Owed, not built:** an alert to the admin when a scheduled run is ABORTED or FAILED, so a stop never sits unnoticed for days. Waits on the founder's word.
+
+## 2j. TMC Context (MCP) cannot connect: this box cannot reach its own public address (found 30 Nov 2026)
+
+**Seen by the founder, 30 Nov:** Connect step for "TMC Context" (`https://context.tmcltd.com/mcp`, Bearer token) shows "Not stored. The API at https://context.tmcltd.com did not answer in time."
+
+**Cause, measured from this box 30 Nov 13:35 PKT:**
+- TMC Context runs on THIS server: Apache vhost → `127.0.0.1:4030` (uvicorn), behind haproxy on `172.16.155.26:443`.
+- `context.tmcltd.com` resolves to the public address `160.187.160.9`, and this box goes out to the internet as `103.111.160.100`.
+- From this box, TCP to `160.187.160.9:443` connects and TLS sometimes completes, but no HTTP reply ever comes back. Three tries with curl all timed out after 12 s. This is the firewall's missing NAT loopback (hairpin).
+- From outside it works: the claude.ai TMC Context connector listed its 3 documents at the same time.
+- Through the internal address it answers at once (`--resolve context.tmcltd.com:443:172.16.155.26` gives 401 in 0.06 s).
+- Nexeo's fetch guard (`integrationFetch.ts`) correctly refuses private addresses (172.16.0.0/12), so pointing the name at the internal address in `/etc/hosts` would only change the error to "points to a private or internal network address".
+
+**Fix options (waiting on the founder):**
+- (a) **Recommended:** IT turns on NAT loopback for `160.187.160.9` at the firewall. No code change, the guard stays whole, and it fixes every service hosted on this box at once.
+- (b) A pinned exception in the guard: an admin-set list of named hosts, each pinned to one fixed internal address (here `context.tmcltd.com` → `172.16.155.26:443`), with nothing else private allowed. This is a code change to the SSRF guard, with tests, and a deploy.
+
+Also seen: TMC Context's own sync reported "stale (318 min)" at 13:35 PKT.
