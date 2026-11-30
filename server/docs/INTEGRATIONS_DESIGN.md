@@ -425,3 +425,17 @@ inbound — done (DEF-447, §2d); outbound MCP held (owner 11-12).
 - **Removed:** Admin → Client Specific → Knowledge Sources (Client Connectors: the client's Google Drive folder and its scribe), and Client Config's Foundation Drive fields. The scribe no longer runs, and `scribeFaclForTenant` refuses. Wiki-Knowledge.md §0.35 has the details.
 - **One dependency carried over.** Private Google Sheets in the wizard are read through the client's designated Google account, `system_config.google_drive_org_user_id` (`gsheetReader.designatedGoogleUserId`). That account was chosen on the removed Client Connectors screen. On 28 Nov no client has it set, so every sheet is read as "Anyone with the link" and nothing live changes.
 - **Owed (not built):** a step in Integrations to choose the client's Google account, so private sheets and Drive folders can be read without the old screen. Bringing a Drive folder in as an integration source is also owed. The wizard's help text no longer points to the removed screen.
+
+## 2i. TMC Employee Directory: stopped 27-30 Nov, change limit raised to 80% (founder 30 Nov 2026)
+
+**Found 30 Nov 13:15 PKT.** Every scheduled 05:00 run from 27 Nov to 30 Nov ended ABORTED with writes 0: "this run would change 39.6% of the readings this integration keeps, above the 25% limit for unattended runs". The directory's wiki records were frozen at 26 Nov. Nobody was told: the stop shows only on the Integrations page.
+
+**Cause (read from the dry run's change rows, 522 updates):** a one-off change at the ERP. 488 employees' `profilePicture` link was renamed to a new file scheme (`.../3747_2607081802_849df0d4.png` became `.../emp_3747_ff99....jpg`). About 40 changes are real: reportsTo (18), directReports (12), directReportsCount (9), dateOfBirth, gender, contract state and end date, department, hierarchy, hrbp. Nothing changes on every run, so tomorrow's run should be small.
+
+**Founder, 30 Nov:** "increase it limites up to 80% and re run".
+- `change_cap_pct` 25 → 80 for this integration (integration_syncs `cmvvfgsys0016rts7hp1lfok0`), one guarded UPDATE at 13:21:36.
+- Dry run `cmx301k1e0001rtrrm4obeo8p`: 40.3%, would not trip.
+- Live run `cmx3024jx0001rt0ulaz92p0y`, manual, 13:22:19: SUCCESS, 1,110 read, 528 writes (522 knowledge pages updated, 2 created, 4 marked stale). The wiki notes were rebuilt right after (`refreshWikiAfterRun`); 523 directory sources were refreshed.
+- Re-embedded the 440 touched notes whose search vector still held the old text (the provider refused many calls in bursts; done one at a time, 440 of 441, and the last one's text had not changed).
+
+**Owed, not built:** an alert to the admin when a scheduled run is ABORTED or FAILED, so a stop never sits unnoticed for days. Waits on the founder's word.

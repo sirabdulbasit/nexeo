@@ -1168,6 +1168,14 @@ Laptop)". SLC (Suzi Laptop Client) and SMC (Suzi Mobile Client) no longer show t
 - **Not built:** reading it on the Wiki screen; the one-time move of `memory.*` and `personal.*` keys (after both devices say they have switched); vector search (the personal search matches words; no model runs).
 - **Ledger (§0.4):** `wiki_personal_entries` is a Wiki table (`wikiLedger.ts`, kind `wiki`, now 7 tables).
 
+### 0.39 Directory records refreshed after a 4-day stop (30 Nov 2026, data only)
+
+- **What happened:** the TMC Employee Directory integration wrote nothing to the Wiki from 27 to 30 Nov. Its scheduled run stopped itself at the 25% change limit, because the ERP had renamed 488 profile-picture links. INTEGRATIONS_DESIGN.md §2i has the details.
+- **Founder, 30 Nov:** limit raised to 80%, then re-run at 13:22. 522 directory notes were updated, 2 created and 4 retired, and the record notes were rebuilt.
+- **Search vectors:** 440 of the touched notes were re-embedded by hand, because their vector still held the old text.
+- **Gap found (not fixed):** the hourly `sweepWikiEmbeddings` only picks notes with no vector, or with another model's vector. A note re-written while the embedding provider refuses keeps its OLD vector for good. The fix is to also pick `embedded_at < last_updated_at`, and to stamp `embedded_at` when the text hash is unchanged, so the same note is not picked every hour. Not built.
+- **Verified:** run row SUCCESS with writes 528; 523 sources updated; 440 of 441 vectors current. **Not verified:** a Brain or Suzi answer using the new facts.
+
 ## 1. Owner direction (2026-11-12)
 
 Brain has three aspects:
