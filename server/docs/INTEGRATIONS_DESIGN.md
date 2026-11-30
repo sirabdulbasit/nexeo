@@ -477,4 +477,6 @@ Also seen: TMC Context's own sync reported "stale (318 min)" at 13:35 PKT.
 
 **Why (TMC Context, 30 Nov):** its `search` needs a query and returns ~350-character excerpts, and `list_topics` gives only id, path and title. Full text comes only from `read_topic` per document.
 
+**Live 30 Nov 16:29 (D-348):** against TMC Context with the stored key, Connect chose list_topics + read_topic; the first record came in full (11,293 chars). The key sees only C0 (1 document).
+
 **Verified:** `tests/def447IntegrationMcpSource.test.ts` §10, 8 new tests (44 in the file): a fake server shaped like TMC Context, with a delete tool and a destructive-hinted tool that must never be called. Mutation-checked (a safety rule that calls everything turns 2 tests red; a merge where read fields win turns 1 red). Matrix: tsc clean; vitest 545 files, 5,917 passed, 0 failed; diff-check clean.
