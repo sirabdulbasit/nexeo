@@ -9,7 +9,8 @@
  *  A3. an automatic reply on a thread of its own, FROM the person the task went to, after it went, on the same
  *      subject, is that task's history ("automatic reply"); another sender, another subject, an earlier one, or a
  *      person's real reply off-thread is not;
- *  A4. the advice on such a task is told the person is away and shown whom else it could go to;
+ *  A4. the founder's rule (30 Nov 20:07): the task goes to the cover the away person's reply names (given and told,
+ *      on his click), otherwise it stays with them; nobody else is suggested;
  *  A5. the same email is not delegated to the same person twice within 30 minutes by a click (already_delegated);
  *      a rule's forward is not stopped by this.
  */
@@ -34,9 +35,10 @@ const personById = vi.fn();
 vi.mock('../src/services/suzi/suziPeople', async (orig) => ({ ...(await orig() as any), personById: (...a: any[]) => personById(...a) }));
 
 import { isAutoReplySubject, bareSubject, AUTO_REPLY_SUBJECT_SOURCE } from '../src/services/triage/autoReply';
-import { placeOf } from '../src/services/suzi/wikiEmails';
+import { placeOf, JUDGE_WAIT_MS } from '../src/services/suzi/wikiEmails';
+import { toPackEmail } from '../src/services/suzi/dayPack';
 import { taskReplies } from '../src/services/suzi/suziTaskTrail';
-import { advisePrompt, ITEM_SYSTEM, type Gathered } from '../src/services/suzi/itemAdvice';
+import { advisePrompt, parseItemAdvice, coversNamedIn, ITEM_SYSTEM, type Gathered } from '../src/services/suzi/itemAdvice';
 import { emailDelegate, DELEGATE_AGAIN_MS } from '../src/services/suzi/suziDelegate';
 
 beforeEach(() => {
@@ -97,29 +99,57 @@ describe('A3: the automatic reply reaches the task it answers', () => {
   });
 });
 
-describe('A4: the advice knows the person is away', () => {
-  it('the rule, and whom else a task could go to', () => {
-    expect(ITEM_SYSTEM).toContain('"automatic reply" saying they are away');
-    expect(ITEM_SYSTEM).toContain('never "Wait" or "Follow up"');
-    const g: Gathered = {
-      kind: 'task', id: 't1', state: 's', threadId: null, item: 'TASK "Invoice" ... automatic reply', notes: [], tasks: [], decisions: [], rules: [], goals: [], missing: [],
-      people: [{ ref: 'person:1', id: 'p-sal', name: 'Salman Sohail', email: 'salman@tmc.com' }, { ref: 'person:2', id: 'p-hamza', name: 'Hamza Mehdi', email: 'hamza@tmc.com', heads: ['Accounts'] }],
-    };
-    const { text } = advisePrompt(g);
-    expect(text).toContain('Department heads in his company, whom the task could go to instead:\n- person:2 | Hamza Mehdi <hamza@tmc.com> | heads Accounts');
-    expect(advisePrompt({ ...g, people: [g.people[0]] }).text).not.toContain('Department heads');
+describe('A4: the founder\'s rule for an away person (30 Nov 20:07): their named cover, else it stays', () => {
+  const base = (people: Gathered['people']): Gathered => ({ kind: 'task', id: 't1', state: 's', threadId: null, item: 'TASK "Invoice" ... automatic reply', notes: [], tasks: [], decisions: [], rules: [], goals: [], missing: [], people });
+  const sal = { ref: 'person:1', id: 'p-sal', name: 'Salman Sohail', email: 'salman@tmc.com' };
+  const moh = { ref: 'person:2', id: 'p-moh', name: 'Mohsin Raza', email: 'mohsin@tmc.com', cover: { of: 'Salman Sohail' } };
+  it('the rule: the named cover, else "Wait", never anyone else', () => {
+    expect(ITEM_SYSTEM).toContain('it goes to the person that reply names, otherwise it stays with them');
+    expect(ITEM_SYSTEM).toContain('"Wait: <who> is away; it stays with them" with no button');
+    expect(ITEM_SYSTEM).toContain('Never suggest anyone else');
   });
-  it('others in the away person\'s department come first, with their job titles; nobody unfitting is named', () => {
-    expect(ITEM_SYSTEM).toContain('first someone from "Others in" their department whose job title fits');
-    expect(ITEM_SYSTEM).toContain('Never name anyone whose department does not fit the work');
-    expect(ITEM_SYSTEM).toContain('never say what a department usually does unless the record says so');
-    const g: Gathered = {
-      kind: 'task', id: 't1', state: 's', threadId: null, item: 'TASK', notes: [], tasks: [], decisions: [], rules: [], goals: [], missing: [],
-      people: [{ ref: 'person:1', id: 'p-sal', name: 'Salman Sohail', email: 'salman@tmc.com' }, { ref: 'person:2', id: 'p-moh', name: 'Mohsin Raza', email: 'mohsin@tmc.com', peer: { dept: 'Finance', of: 'Salman Sohail', title: 'Manager Account & Finance' } }],
-    };
-    const { text } = advisePrompt(g);
-    expect(text).toContain('Others in Finance, where Salman Sohail works:\n- person:2 | Mohsin Raza <mohsin@tmc.com> | Manager Account & Finance');
+  it('the cover is shown in its own section; no department lists for a task', () => {
+    const { text } = advisePrompt(base([sal, moh]));
+    expect(text).toContain("Named as cover in Salman Sohail's automatic reply:\n- person:2 | Mohsin Raza <mohsin@tmc.com>");
     expect(text.split('People in it:')[1].split('\n\n')[0]).not.toContain('Mohsin');
+    expect(advisePrompt(base([sal])).text).not.toMatch(/Named as cover|Department heads/);
+  });
+  it('"give" to the cover: given AND told (task.update forward); to anyone not named as cover: no button', () => {
+    const g = base([sal, moh]);
+    const { refs } = advisePrompt(g);
+    const a = parseItemAdvice(JSON.stringify({ what: 'Give to Mohsin Raza: Salman is away and named him', how: ['x'], suggest: { action: 'give', person: 'person:2' }, rests_on: ['item'] }), g, refs)!;
+    expect(a.suggest).toEqual({ op: 'task.update', args: { id: 't1', update: 'forward', person_id: 'p-moh' }, label: 'Give to Mohsin Raza' });
+    const b = parseItemAdvice(JSON.stringify({ what: 'Give to Salman: x', how: ['x'], suggest: { action: 'give', person: 'person:1' }, rests_on: ['item'] }), g, refs)!;
+    expect(b.suggest).toBeUndefined();
+  });
+  it('coversNamedIn: addresses in the reply and full names of his contacts; never him or the away person', async () => {
+    query.mockResolvedValue([{ email: 'mohsin@tmc.com', id: 'p-moh', name: 'Mohsin Raza' }, { email: 'salman@tmc.com', id: 'p-sal', name: 'Salman Sohail' }]);
+    const r = await coversNamedIn('T', 2, 'I am out of the office. In my absence contact Mohsin Raza (mohsin@tmc.com). Regards, salman@tmc.com', new Set(['salman@tmc.com', 'basit@tmc.com']));
+    expect(r).toEqual([{ id: 'p-moh', name: 'Mohsin Raza', email: 'mohsin@tmc.com' }]);
+    const [sql, c, u, addrs] = query.mock.calls[0];
+    expect([c, u, addrs]).toEqual(['T', 2, ['mohsin@tmc.com']]);
+    expect(String(sql)).toContain('p.client_number = $1 AND p.user_id = $2');
+    expect(String(sql)).toContain('>= 2'); // a single word ("Ali") never counts as a name
+    // A second address of the away person (same name, signed at the end of the reply) is never their cover.
+    query.mockResolvedValue([{ email: 'salman@tmc.ai', id: 'p-sal2', name: 'Salman  Sohail' }]);
+    expect(await coversNamedIn('T', 2, 'Out of office. Regards Salman Sohail', new Set(['salman@tmc.com']), new Set(['Salman Sohail']))).toEqual([]);
+    query.mockReset();
+    expect(await coversNamedIn('T', 2, '   ', new Set())).toEqual([]);
+    expect(query).not.toHaveBeenCalled();
+  });
+});
+
+describe('T65 P2 (both AGREE 30 Nov): an email not analyzed yet waits, then says so', () => {
+  it('not judged: hidden for 20 minutes, then shown; a judged one is never held', () => {
+    expect(placeOf([], 'Invoice', 5 * 60_000)).toBe('none');
+    expect(placeOf([], 'Invoice', JUDGE_WAIT_MS + 1)).toBe('email');
+    expect(placeOf([{ kind: 'attention', value: { class: 'needs_you' } }], 'Invoice', 60_000)).toBe('email');
+    expect(placeOf([{ kind: 'attention', value: { class: 'for_your_knowledge' } }], 'Invoice', 60_000)).toBe('fyi');
+  });
+  it('the pack carries judged:false only when not analyzed', () => {
+    const i = { feedEventId: 'fe1', threadId: 'th1', from: 'a@b.com', subject: 's', preview: 'p', receivedAt: '2026-11-30T15:00:00Z' };
+    expect(toPackEmail({ ...i, judged: false }, 'Asia/Karachi').judged).toBe(false);
+    expect('judged' in toPackEmail(i, 'Asia/Karachi')).toBe(false);
   });
 });
 
