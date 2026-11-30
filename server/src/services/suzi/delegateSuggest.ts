@@ -18,9 +18,13 @@ import { displayName } from './suziPeople';
 export const MAX_SUGGESTIONS = 3;
 
 export interface Suggestion {
-  person_id: string; name: string; email: string; reason: string; source: 'rule' | 'past_practice';
-  rule?: { kind: 'area'; area: string } | { kind: 'type'; item_type: string };
+  person_id: string; name: string; email: string; reason: string; source: 'rule' | 'past_practice' | 'advice';
+  rule?: { kind: 'area'; area: string } | { kind: 'type'; item_type: string } | { kind: 'email'; rule_id: string };
   count?: number; last_at?: string;
+  /** Emails only: past practice counted on this sender's address, or on the sender's company domain. */
+  by?: 'sender' | 'domain';
+  /** Emails only, source "advice": the id of Nexeo's advice on this email (item.advise). */
+  advice_id?: string;
 }
 export type SuggestAnswer =
   | { ok: true; suggestions: Suggestion[]; skipped: number; checked: boolean }
@@ -48,6 +52,7 @@ export function pastReason(p: Pick<Past, 'n' | 'first_at' | 'last_at'>): string 
 }
 
 export function ruleReason(r: Suggestion['rule']): string {
+  if (r!.kind === 'email') return 'Your rule for these emails';
   return r!.kind === 'area' ? `Delegation rule: ${r!.area}` : `Delegation rule for ${r!.item_type} items`;
 }
 
@@ -177,6 +182,156 @@ export async function suggestDelegates(clientNumber: string, userId: number, tas
       source: c.rule ? 'rule' : 'past_practice',
       ...(c.rule ? { rule: c.rule } : {}),
       ...(c.past ? { count: c.past.n, last_at: c.past.last_at.toISOString() } : {}),
+    });
+  }
+  return { ok: true, suggestions, skipped, checked };
+}
+
+// ─────────────────────────────── emails (T24 extend, Suzi-Builder 30 Nov 18:52) ───────────────────────────────
+// The founder pressed Delegate on an invoice email and was shown names that had nothing to do with it: "did you
+// analyse these names before showing?". For an email, nobody is offered just for being someone he delegates to
+// often. Only, in this order:
+//   rule           his own email rule that matches this email (email_delegate), then the company table by subject
+//   advice         the person Nexeo's own advice on this very email says to delegate to (item.advise, already made;
+//                  nothing is thought about here, no model is called)
+//   past_practice  people he gave emails from THIS sender to before: the same address first, then the sender's
+//                  company domain (never his own company's domain, which would match everyone)
+// It ends, on his choice, in `email.delegate {email_id, person_id}`, with his on-screen confirmation.
+
+const addressIn = (s: string | null | undefined): string => {
+  const m = String(s ?? '').toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/);
+  return m ? m[0] : '';
+};
+
+export function senderReason(p: Pick<Past, 'n' | 'first_at' | 'last_at'>, from: string): string {
+  return p.n === 1
+    ? `You gave an email from ${from} to them once, on ${shortDate(p.last_at)}`
+    : `You've given emails from ${from} to them ${p.n} times since ${shortDate(p.first_at)}`;
+}
+
+type SenderPast = Past & { same: boolean };
+
+/** His own delegations of emails from this sender (or its company domain): tasks made from an email, and email delegations. */
+async function pastBySender(clientNumber: string, userId: number, sender: string, domain: string | null): Promise<SenderPast[]> {
+  const rows = await prisma.$queryRawUnsafe<Array<{ email: string; n: number; first_at: Date; last_at: Date; same: boolean }>>(
+    `WITH items AS (
+       SELECT o.id AS item_id, lower(o.delegatee_email) AS email, o.source_feed_event_id AS fe,
+              COALESCE(o.metadata->'suziSource'->>'email_id', o.metadata->'derivedFrom'->>'threadId') AS th,
+              COALESCE((SELECT max(h.created_at) FROM item_status_history h
+                         WHERE h.open_item_id = o.id AND h.client_number = $1 AND h.to_status = 'DELEGATED' AND h.outcome = 'accepted'),
+                       o.created_at) AS at
+         FROM open_items o
+        WHERE o.client_number = $1 AND o.user_id = $2 AND o.delegatee_email IS NOT NULL
+       UNION ALL
+       SELECT o.id, lower(COALESCE(t->>'delegatedToEmail', CASE WHEN t->>'to' LIKE '%@%' THEN t->>'to' END)), o.source_feed_event_id,
+              COALESCE(o.metadata->'suziSource'->>'email_id', o.metadata->'derivedFrom'->>'threadId'),
+              COALESCE(CASE WHEN t->>'delegatedAt' ~ '^\\d{4}-\\d{2}-\\d{2}' THEN (t->>'delegatedAt')::timestamptz END,
+                       CASE WHEN t->>'at' ~ '^\\d{4}-\\d{2}-\\d{2}' THEN (t->>'at')::timestamptz END,
+                       o.created_at)
+         FROM open_items o
+         CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(o.delegation_trail::jsonb) = 'array' THEN o.delegation_trail::jsonb ELSE '[]'::jsonb END) t
+        WHERE o.client_number = $1 AND o.user_id = $2
+     ),
+     per_item AS (
+       SELECT item_id, email, max(fe) AS fe, max(th) AS th, min(at) AS at FROM items
+        WHERE email IS NOT NULL AND email <> '' AND (fe IS NOT NULL OR th IS NOT NULL) GROUP BY item_id, email
+     ),
+     src AS (
+       SELECT p.email, p.at,
+              (SELECT lower(substring(f.sender_email from '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+')) FROM feed_events f
+                WHERE f.client_number = $1 AND f.user_id = $2
+                  AND (f.id = p.fe OR (p.th IS NOT NULL AND (f.id = p.th OR f.raw_payload->>'threadId' = p.th)))
+                ORDER BY f.created_at LIMIT 1) AS s
+         FROM per_item p
+       UNION ALL
+       SELECT lower(l.delegatee_email), l.created_at, lower(substring(l.sender_email from '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+'))
+         FROM delegation_logs l
+        WHERE l.client_number = $1 AND l.user_id = $2 AND l.delegatee_email IS NOT NULL AND l.delegatee_email <> ''
+          AND NOT EXISTS (SELECT 1 FROM per_item p WHERE p.email = lower(l.delegatee_email) AND p.fe IS NOT NULL AND p.fe = l.entity_id)
+     )
+     SELECT email, count(*)::int AS n, min(at) AS first_at, max(at) AS last_at, bool_or(s = $3) AS same
+       FROM src
+      WHERE s = $3 OR ($4::text IS NOT NULL AND split_part(s, '@', 2) = $4::text)
+      GROUP BY email`,
+    clientNumber, userId, sender, domain,
+  );
+  return rows.map((r) => ({ email: r.email, n: Number(r.n), first_at: new Date(r.first_at), last_at: new Date(r.last_at), same: r.same === true }));
+}
+
+export interface EmailSuggestDeps {
+  mail?: (clientNumber: string, userId: number, id: string) => Promise<{ subject: string; senderEmail: string | null } | null>;
+  emailRule?: (clientNumber: string, userId: number, mail: { from: string | null; subject: string }) => Promise<{ id: string; person_id?: string } | null>;
+  advice?: (clientNumber: string, userId: number, id: string) => Promise<{ id: string; what: string; suggest?: { op: string; args: Record<string, string> } } | null>;
+  person?: (clientNumber: string, userId: number, id: string) => Promise<{ id: string; name: string; email?: string } | null>;
+}
+
+export async function suggestDelegatesForEmail(clientNumber: string, userId: number, emailId: string, deps: EmailSuggestDeps = {}): Promise<SuggestAnswer> {
+  const id = String(emailId ?? '').trim();
+  const mailOf = deps.mail ?? (async (c: string, u: number, i: string) => (await import('./suziEmail')).latestMail(c, u, i));
+  const mail = id && id.length <= 100 ? await mailOf(clientNumber, userId, id) : null;
+  if (!mail) return { ok: false, error: 'not_found', detail: 'no such email' };
+
+  const me = await prisma.user.findFirst({ where: { id: userId, clientNumber }, select: { email: true, integrationEmail: true } }).catch(() => null);
+  const mine = [norm(me?.email), norm(me?.integrationEmail)].filter(Boolean);
+  const myDomains = new Set(mine.map((e) => e.split('@')[1]).filter(Boolean));
+  const sender = addressIn(mail.senderEmail);
+  const senderDomain = sender.split('@')[1] ?? '';
+  const domain = senderDomain && !myDomains.has(senderDomain) ? senderDomain : null;
+  const excluded = new Set([...mine, sender].filter(Boolean));
+
+  let checked = true;
+  const failed = <T>(v: T) => () => { checked = false; return v; };
+  const emailRule = deps.emailRule ?? (async (c: string, u: number, m: { from: string | null; subject: string }) => {
+    const { suziEmailRules, ruleFor } = await import('./suziEmailRules');
+    return ruleFor((await suziEmailRules(c, u)).filter((r) => r.kind === 'email_delegate'), m);
+  });
+  const adviceOf = deps.advice ?? (async (c: string, u: number, i: string) => (await import('./itemAdvice')).keptAdvice(c, u, 'email', i));
+  const [rule, areas, advice, past] = await Promise.all([
+    emailRule(clientNumber, userId, { from: mail.senderEmail, subject: mail.subject }).catch(failed(null)),
+    ruleHits(clientNumber, userId, { title: mail.subject, type: 'email' }).catch(failed([] as RuleHit[])),
+    adviceOf(clientNumber, userId, id).catch(() => null), // no advice made yet is not a failed read
+    sender ? pastBySender(clientNumber, userId, sender, domain).catch(failed([] as SenderPast[])) : Promise.resolve([] as SenderPast[]),
+  ]);
+
+  // One candidate per person, best first.
+  type Cand = { personId?: string; email?: string; rule?: Suggestion['rule']; advice?: { id: string; what: string }; past?: SenderPast };
+  const cands: Cand[] = [];
+  if (rule?.person_id) cands.push({ personId: rule.person_id, rule: { kind: 'email', rule_id: rule.id } });
+  for (const r of areas) cands.push({ email: norm(r.email) || undefined, rule: r.rule });
+  const advised = advice?.suggest?.op === 'email.delegate' ? String(advice.suggest.args?.person_id ?? '') : '';
+  if (advised) cands.push({ personId: advised, advice: { id: advice!.id, what: advice!.what } });
+  for (const p of [...past].sort((a, b) => Number(b.same) - Number(a.same) || b.n - a.n || b.last_at.getTime() - a.last_at.getTime())) cands.push({ email: p.email, past: p });
+
+  const personOf = deps.person ?? (async (c: string, u: number, i: string) => (await import('./suziPeople')).personById(c, u, i));
+  let contacts = new Map<string, { id: string; name: string }>();
+  const byId = new Map<string, { id: string; name: string; email: string } | null>();
+  try {
+    contacts = await contactsByEmail(clientNumber, userId, [...new Set(cands.map((c) => c.email).filter((e): e is string => !!e))]);
+    for (const pid of new Set(cands.map((c) => c.personId).filter((x): x is string => !!x))) {
+      const p = await personOf(clientNumber, userId, pid);
+      byId.set(pid, p && p.email ? { id: p.id, name: displayName(p.name), email: norm(p.email) } : null);
+    }
+  } catch {
+    return { ok: true, suggestions: [], skipped: 0, checked: false };
+  }
+
+  const suggestions: Suggestion[] = [];
+  const shown = new Set<string>();
+  let skipped = 0;
+  const from = (p: SenderPast) => (p.same ? sender : domain ?? sender);
+  for (const c of cands) {
+    if (suggestions.length >= MAX_SUGGESTIONS) break;
+    const person = c.personId ? byId.get(c.personId) ?? null : c.email ? (contacts.get(c.email) ? { ...contacts.get(c.email)!, email: c.email } : null) : null;
+    if (!person) { skipped += 1; continue; }
+    if (excluded.has(person.email) || shown.has(person.id)) continue;
+    shown.add(person.id);
+    suggestions.push({
+      person_id: person.id, name: person.name, email: person.email,
+      reason: c.rule ? ruleReason(c.rule) : c.advice ? `Nexeo's advice: ${c.advice.what}`.slice(0, 220) : senderReason(c.past!, from(c.past!)),
+      source: c.rule ? 'rule' : c.advice ? 'advice' : 'past_practice',
+      ...(c.rule ? { rule: c.rule } : {}),
+      ...(c.advice ? { advice_id: c.advice.id } : {}),
+      ...(c.past ? { count: c.past.n, last_at: c.past.last_at.toISOString(), by: c.past.same ? 'sender' as const : 'domain' as const } : {}),
     });
   }
   return { ok: true, suggestions, skipped, checked };

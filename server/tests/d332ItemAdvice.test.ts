@@ -15,7 +15,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../src/db/prisma', () => ({ default: {} }));
-import { itemAdvise, parseItemAdvice, advisePrompt, clearItemAdviceCache, adviceText, ITEM_SYSTEM, type Gathered } from '../src/services/suzi/itemAdvice';
+import { itemAdvise, parseItemAdvice, advisePrompt, clearItemAdviceCache, adviceText, keptAdvice, CACHE_MS, ITEM_SYSTEM, type Gathered } from '../src/services/suzi/itemAdvice';
 import { ACT_OPS } from '../src/services/suzi/suziAct';
 
 const G = (o: Partial<Gathered> = {}): Gathered => ({
@@ -109,5 +109,52 @@ describe('D-332 item advice', () => {
     expect(await itemAdvise('T', 2, { kind: 'task', id: 'x' }, { gather: (async () => G({ kind: 'task', id: 'x' })) as any, llm: async () => { throw new Error('down'); } })).toMatchObject({ ok: false, error: 'rejected' });
     expect(await itemAdvise('T', 2, { kind: 'task', id: 'y' }, { gather: (async () => G({ kind: 'task', id: 'y' })) as any, llm: async () => 'nothing' })).toMatchObject({ ok: false, error: 'rejected' });
     expect(ACT_OPS as readonly string[]).toContain('item.advise');
+  });
+});
+
+/**
+ * T24 extend (founder 30 Nov: an invoice email's Delegate showed unrelated names, "did you analyse these names?").
+ *  H1. for an email, the department heads he could hand it to are shown in their own section, with what they head;
+ *      a task shows no such section;
+ *  H2. the model is told an email that is another department's work goes to that department's head, after his own
+ *      rules and past decisions, and never by guess;
+ *  H3. a delegate button to a head carries the head's real person id (and only a listed person);
+ *  H4. keptAdvice answers only from advice already made, never older than CACHE_MS, and never calls the model.
+ */
+describe('T24 extend: department heads', () => {
+  const salmanHead = { ref: 'person:2', id: 'p-head', name: 'Salman Sohail', email: 'salman.sohail@x.com', heads: ['Finance'] };
+  const G2 = () => G({ people: [{ ref: 'person:1', id: 'p-tri', name: 'Finance @ Tridorian', email: 'invoices@xero.com' }, salmanHead] });
+  it('H1: an email shows the heads apart from the people in it; a task does not', () => {
+    const { text } = advisePrompt(G2());
+    const inIt = text.split('People in it:')[1].split('\n\n')[0];
+    expect(inIt).toContain('person:1 | Finance @ Tridorian');
+    expect(inIt).not.toContain('Salman');
+    expect(text).toContain('Department heads in his company, whom an email could go to:\n- person:2 | Salman Sohail <salman.sohail@x.com> | heads Finance');
+    expect(advisePrompt(G({ kind: 'task', id: 't1', people: [] })).text).not.toContain('Department heads');
+  });
+  it('H2: the rule for another department\'s work', () => {
+    expect(ITEM_SYSTEM).toContain('another department\'s work');
+    expect(ITEM_SYSTEM).toContain('to the head of that department from "Department heads"');
+    expect(ITEM_SYSTEM).toContain('which come first');
+    expect(ITEM_SYSTEM).toContain('Never pick a head when no department plainly fits');
+  });
+  it('H3: delegate to a listed head carries the head\'s id; an unlisted ref gives no button', () => {
+    const g = G2();
+    const { refs } = advisePrompt(g);
+    const a = parseItemAdvice(J({ what: 'Delegate to Salman Sohail: the invoice is due today', how: ['Forward it to Salman'], suggest: { action: 'delegate', person: 'person:2' }, rests_on: ['item'] }), g, refs, now)!;
+    expect(a.suggest).toEqual({ op: 'email.delegate', args: { thread_id: 'th1', person_id: 'p-head' }, label: 'Delegate to Salman Sohail' });
+    const b = parseItemAdvice(J({ what: 'Delegate to someone: x', how: ['x'], suggest: { action: 'delegate', person: 'person:9' }, rests_on: ['item'] }), g, refs, now)!;
+    expect(b.suggest).toBeUndefined();
+  });
+  it('H4: keptAdvice reads only what was made, while it is young', async () => {
+    const llm = vi.fn(async () => J({ what: 'Delegate to Salman Sohail: invoice due', how: ['Forward it'], suggest: { action: 'delegate', person: 'person:2' }, rests_on: ['item'] }));
+    expect(await keptAdvice('T', 2, 'email', 'th1', now)).toBeNull();
+    await itemAdvise('T', 2, { kind: 'email', id: 'th1' }, { llm, gather: (async () => G2()) as any, now });
+    expect(llm).toHaveBeenCalledTimes(1);
+    const k = await keptAdvice('T', 2, 'email', 'th1', new Date(now.getTime() + 60_000));
+    expect(k?.suggest?.args.person_id).toBe('p-head');
+    expect(await keptAdvice('T', 2, 'email', 'th1', new Date(now.getTime() + CACHE_MS + 1))).toBeNull();
+    expect(await keptAdvice('T', 3, 'email', 'th1', now)).toBeNull();
+    expect(llm).toHaveBeenCalledTimes(1);
   });
 });

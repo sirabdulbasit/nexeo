@@ -29,7 +29,7 @@ import { recordDesktopBatch, recordServerRound } from '../services/consumption/c
 import { markBriefHandover, PRESENCE_STATES, primaryDeviceOf, pumpHeld, recordPresence } from '../services/suzi/suziReach';
 import { newerRulesVersion } from '../services/suzi/suziRules';
 import { searchPeople } from '../services/suzi/suziPeople';
-import { suggestDelegates } from '../services/suzi/delegateSuggest';
+import { suggestDelegates, suggestDelegatesForEmail } from '../services/suzi/delegateSuggest';
 import { listGaps, setGapState } from '../services/suzi/suziGaps';
 import { taskHistory } from '../services/suzi/taskHistory';
 import { masterNotice, MASTER_TEXT_MAX } from '../services/suzi/masterNotice';
@@ -321,16 +321,20 @@ router.post('/gaps/state', async (req: Request, res: Response) => {
   }
 });
 
-/** Link T24: who a task could go to. A read with no model; it ends in `task.update` assign, on his choice. */
+/**
+ * Link T24: who a task could go to (`?task_id=`), and since 30 Nov who an email could go to (`?email_id=`, the email's
+ * thread_id as the pack gives it). A read with no model; it ends in `task.update` assign or `email.delegate`, on his choice.
+ */
 router.get('/delegate-suggestions', async (req: Request, res: Response) => {
   const who = await activeUser(req, res);
   if (!who) return;
   const taskId = typeof req.query.task_id === 'string' ? req.query.task_id.trim() : '';
-  if (!taskId || taskId.length > 100) { res.status(400).json({ error: { code: 'bad_query', message: 'task_id is required, up to 100 characters' } }); return; }
+  const emailId = typeof req.query.email_id === 'string' ? req.query.email_id.trim() : '';
+  if (!taskId === !emailId || (taskId || emailId).length > 100) { res.status(400).json({ error: { code: 'bad_query', message: 'one of task_id or email_id is required, up to 100 characters' } }); return; }
   try {
-    const r = await suggestDelegates(who.tenantId, who.userId, taskId);
+    const r = emailId ? await suggestDelegatesForEmail(who.tenantId, who.userId, emailId) : await suggestDelegates(who.tenantId, who.userId, taskId);
     if (!r.ok) { res.status(r.error === 'not_found' ? 404 : 400).json({ error: { code: r.error, message: r.detail } }); return; }
-    log.info('delegate suggestions served', { userId: who.userId, clientNumber: who.tenantId, suggestions: r.suggestions.length, skipped: r.skipped, checked: r.checked });
+    log.info('delegate suggestions served', { userId: who.userId, clientNumber: who.tenantId, kind: emailId ? 'email' : 'task', suggestions: r.suggestions.length, skipped: r.skipped, checked: r.checked });
     res.json({ suggestions: r.suggestions, skipped: r.skipped, checked: r.checked });
   } catch (err: any) {
     log.warn('delegate suggestions failed', { userId: who.userId, error: err?.message });

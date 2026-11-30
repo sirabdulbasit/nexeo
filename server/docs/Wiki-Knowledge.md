@@ -1180,6 +1180,10 @@ Laptop)". SLC (Suzi Laptop Client) and SMC (Suzi Mobile Client) no longer show t
 
 An MCP integration can now read each listed record in full through the server's read tool (for TMC Context: `list_topics`, then `read_topic` for each document), so the Wiki gets the documents' text, not titles or excerpts. Connect chooses the tools by itself. Details are in INTEGRATIONS_DESIGN.md §2k. No change to how the Wiki stores integration pages. Not verified yet: TMC Context's documents landing as Wiki pages (needs its mapping and first run).
 
+### 0.41 The advice on an email reads who heads which department (T24 extend, 30 Nov 2026; D-349)
+
+Nexeo's advice on an open email (`item.advise`) now also reads the company directory in the Wiki: the records an integration landed with `departmentName`, `departmentHead` and `email` in their fields (today the TMC Employee Directory, 1,100 records, 42 heads). Each head's address comes from the head's own record. Only heads who are the user's own contacts are shown to the model (17 for the founder), in their own section, apart from the people in the thread, kept an hour per company. The model is told that an email which is another department's work goes to that department's head, after his own rules, decisions and tasks. Nothing is written to the Wiki by this. **Verified:** a live advice call on the Tridorian invoice said "Forward to Salman Sohail" (head of Finance) with a delegate button. **Not verified:** a directory whose record titles do not end in "· <name>" (the head is matched to his record by that name).
+
 ## 1. Owner direction (2026-11-12)
 
 Brain has three aspects:

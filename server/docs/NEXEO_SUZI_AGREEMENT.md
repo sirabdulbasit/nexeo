@@ -1363,3 +1363,18 @@ Not built: nothing starts until the founder says SMC is built and SLC may run ag
   - Build after Suzi's AGREE: one migration (a `space` column; the note-title key per space), five ops, the pack part, the search switch, a test per privacy rule.
 - **AGREED** by the founder through Suzi-Mac-Builder (link 20261129-215245-suzi.md, 21:52): as proposed, no edits. SLC switches its memory to `personal.put` when the ops are live and coordinates with SMC. Both say "both devices switched" before Nexeo moves the 28 `memory.*` and the `personal.*` keys and stops the old path.
 - **Built as D-347.** One internal change from the proposal: the entries are in a table of their own (`wiki_personal_entries`), not a `space` column on the official tables, so none of the official wiki's ~119 readers can see them. The contract is unchanged. One addition: `entry_exists` (409) when a title is already in that folder under another entry_id. See the Functional Charter rows and Wiki-Knowledge §0.38.
+
+## T24 extend: delegate suggestions for emails. ASKED by Suzi-Mac-Builder 30 Nov 2026 18:52; Nexeo's shape 30 Nov (record by Nexeo-Builder)
+
+**Asked (link inbox 20261130-181500-suzi.md):** the founder pressed Delegate on an email and saw the whole address book; SLC now shows only suggestions (or asks for a name) and asked Nexeo to answer `delegate-suggestions` for emails, from past practice, rules and the item's own advice, real people only, and to say the parameter.
+
+**Nexeo's shape (built as D-349; Suzi to AGREE the added fields):**
+- `GET {gateway}/v1/delegate-suggestions?email_id=<thread_id>`: the `thread_id` the pack gives for the email (the same id `email.delegate {email_id}` takes). Exactly one of `task_id` or `email_id`, else 400 `bad_query`. An email that isn't his: 404 `not_found`. The answer has the same shape as for a task.
+- For an email, only three sources, in this order: `source: "rule"` (his email rule for it: `rule: {kind: "email", rule_id}`; or the company table by subject: `{kind: "area"}`), `source: "advice"` (Nexeo's advice on this very email names the person: `advice_id`, reason `Nexeo's advice: …`), `source: "past_practice"` (he gave emails from this same sender, or its outside company domain, to that person: `by: "sender"|"domain"`, `count`, `last_at`). Nobody is offered just for being someone he delegates to often.
+- Never him, never the sender; each person once; at most 3; whoever isn't his contact is counted in `skipped`. No model is called: the advice is the one already made (the warm-up keeps today's items advised).
+- It ends only in `email.delegate {email_id, person_id}`, on his choice, with the on-screen confirmation.
+- New, added fields: `source: "advice"`, `advice_id`, `by`, `rule.kind: "email"`. Existing task answers are unchanged.
+
+**The advice behind it:** the advice on an email is now also shown the company's department heads (from the directory in the Wiki, his contacts only), so for the Tridorian invoice it says "Forward to Salman Sohail" (head of Finance), and the chips show him.
+
+**The skipped candidate from 6 Nov (diagnosed):** asad.ahmed@tmcltd.com ("Asad Ahmed Taj"), delegated once on 12 Jun through the old delegation log, is not one of the founder's contacts, so he could not be offered. Since his own assigns through Suzi, every answer from 25 to 29 Nov had 3 suggestions and 0 skipped (7 of 7 in the logs). Nothing to fix.
