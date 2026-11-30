@@ -152,6 +152,9 @@ export function readApiConfig(raw: unknown): ApiConfig | null {
     declaredTotalPath: nonEmpty(raw.declaredTotalPath),
     // DEF-447: present only on an MCP connection (absent keeps an API config's shape and fingerprint).
     ...(nonEmpty(raw.mcpTool) ? { mcpTool: nonEmpty(raw.mcpTool) } : {}),
+    // Founder 30 Nov 2026: read each record in full — kept only as a complete triple, absent otherwise.
+    ...(nonEmpty(raw.mcpReadTool) && nonEmpty(raw.mcpReadArg) && nonEmpty(raw.mcpReadFrom)
+      ? { mcpReadTool: nonEmpty(raw.mcpReadTool), mcpReadArg: nonEmpty(raw.mcpReadArg), mcpReadFrom: nonEmpty(raw.mcpReadFrom) } : {}),
   };
 }
 

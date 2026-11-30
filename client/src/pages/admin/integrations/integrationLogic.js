@@ -51,6 +51,10 @@ export function formFromConfig(cfg) {
     startPage: str(p.startPage),
     maxPages: str(p.maxPages),
     mcpTool: str(c.mcpTool),
+    // Founder 30 Nov 2026 (simple Connect): the tool that reads each listed record in full.
+    mcpReadTool: str(c.mcpReadTool),
+    mcpReadArg: str(c.mcpReadArg),
+    mcpReadFrom: str(c.mcpReadFrom),
   };
 }
 
@@ -220,8 +224,17 @@ export function mcpConfigFromForm(f) {
     pagination: { kind: 'none' },
     declaredTotalPath: String(f.declaredTotalPath ?? '').trim() || null,
     mcpTool: mcpTool || null,
+    ...readEachOf(f),
   };
   return { config: errors.length ? null : config, errors };
+}
+
+/** Founder 30 Nov 2026: read-each is kept only as a complete triple (the server's rule too). */
+function readEachOf(f) {
+  const t = String(f.mcpReadTool ?? '').trim();
+  const a = String(f.mcpReadArg ?? '').trim();
+  const from = String(f.mcpReadFrom ?? '').trim();
+  return t && a && from ? { mcpReadTool: t, mcpReadArg: a, mcpReadFrom: from } : {};
 }
 
 /**

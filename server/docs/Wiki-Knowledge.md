@@ -1176,6 +1176,10 @@ Laptop)". SLC (Suzi Laptop Client) and SMC (Suzi Mobile Client) no longer show t
 - **Gap found (not fixed):** the hourly `sweepWikiEmbeddings` only picks notes with no vector, or with another model's vector. A note re-written while the embedding provider refuses keeps its OLD vector for good. The fix is to also pick `embedded_at < last_updated_at`, and to stamp `embedded_at` when the text hash is unchanged, so the same note is not picked every hour. Not built.
 - **Verified:** run row SUCCESS with writes 528; 523 sources updated; 440 of 441 vectors current. **Not verified:** a Brain or Suzi answer using the new facts.
 
+### 0.40 MCP integrations bring each record in full (founder 30 Nov 2026; D-348)
+
+An MCP integration can now read each listed record in full through the server's read tool (for TMC Context: `list_topics`, then `read_topic` for each document), so the Wiki gets the documents' text, not titles or excerpts. Connect chooses the tools by itself. Details are in INTEGRATIONS_DESIGN.md §2k. No change to how the Wiki stores integration pages. Not verified yet: TMC Context's documents landing as Wiki pages (needs its mapping and first run).
+
 ## 1. Owner direction (2026-11-12)
 
 Brain has three aspects:

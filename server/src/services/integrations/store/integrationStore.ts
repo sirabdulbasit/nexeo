@@ -112,7 +112,7 @@ const inputSchema = z.object({
 
 const API_CONFIG_KEYS = new Set<string>([
   'baseUrl', 'method', 'path', 'query', 'body', 'authScheme', 'authHeaderName', 'authQueryParam',
-  'recordsPath', 'idField', 'pagination', 'declaredTotalPath', 'mcpTool',
+  'recordsPath', 'idField', 'pagination', 'declaredTotalPath', 'mcpTool', 'mcpReadTool', 'mcpReadArg', 'mcpReadFrom',
 ]);
 /** DEF-447: an MCP tool name (the spec allows letters, digits, _ - . /). */
 const MCP_TOOL_RE = /^[A-Za-z0-9_.\/-]{1,128}$/;
@@ -226,6 +226,13 @@ export function validateApiConfigInput(raw: unknown): ApiConfig | null {
   if (o.pagination !== undefined && readPagination(o.pagination) === null) bad('The paging settings are incomplete.');
   if (o.mcpTool !== undefined && o.mcpTool !== null && o.mcpTool !== '') {
     if (typeof o.mcpTool !== 'string' || !MCP_TOOL_RE.test(o.mcpTool.trim())) bad('That is not a valid MCP tool name.');
+  }
+  if (o.mcpReadTool !== undefined && o.mcpReadTool !== null && o.mcpReadTool !== '') {
+    if (typeof o.mcpReadTool !== 'string' || !MCP_TOOL_RE.test(o.mcpReadTool.trim())) bad('That is not a valid MCP tool name (the tool that reads each record).');
+    for (const k of ['mcpReadArg', 'mcpReadFrom'] as const) {
+      const v = o[k];
+      if (typeof v !== 'string' || !/^[A-Za-z0-9_.-]{1,200}$/.test(v.trim())) bad(`"${k}" is needed with the tool that reads each record.`);
+    }
   }
   if (typeof o.authQueryParam === 'string' && o.query && typeof o.query === 'object'
       && Object.prototype.hasOwnProperty.call(o.query, o.authQueryParam.trim())) {

@@ -67,6 +67,7 @@ vi.mock('../src/services/integrations/sources/gsheetReader', () => ({
 
 import {
   listMcpTools, parseMcpBody, readMcp, testMcpTokenWith, testMcpWith, toolData, MCP_PROTOCOL_VERSION,
+  autoConnectMcpWith, readEachEntity, mergeRead, safeToCall, pickIdField, bestRecordList, MAX_READ_EACH,
 } from '../src/services/integrations/sources/mcpReader';
 import { readApiConfig } from '../src/services/integrations/sources/apiReader';
 import { readSource, sourceProblem } from '../src/services/integrations/sources';
@@ -380,7 +381,9 @@ describe('8 — client logic and screens', () => {
     const src = read('pages/admin/integrations/StepConnect.jsx');
     expect(src).toMatch(/function McpConnectionForm/);
     expect(src).toMatch(/listMcpTools\(integ\.id\)/);
-    expect(src).toMatch(/isConn && needsSecret\(form\.authScheme\)/);
+    // Founder 30 Nov 2026: the MCP token box sits in the MCP form, above Connect; the API keeps it below the test.
+    expect(src).toMatch(/isConn && !isMcp && needsSecret\(form\.authScheme\)/);
+    expect(src).toMatch(/tokenBox=\{needsSecret\(form\.authScheme\)/);
     expect(src).toMatch(/configFromForm\(form, kind\)/);
     expect(read('services/integrationsApi.js')).toMatch(/\/mcp\/tools/);
   });
@@ -392,5 +395,112 @@ describe('9 — a wrapped written answer (seen live 11-12 on a public MCP server
     const r = await testMcpWith(CN, cfg({ recordsPath: '' }), TOKEN);
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/answered without any list of records — its answer holds: result \(text\)\. That is a written answer, not data/);
+  });
+});
+
+// ── Founder 30 Nov 2026: "when i mentioned it MCP server in Step 1 (basics) then Connect should be simple" ──
+describe('10 — simple Connect: Nexeo chooses the tools itself', () => {
+  const DOCS = [
+    { id: 'd1', path: '00-START-HERE.md', title: 'Start Here' },
+    { id: 'd2', path: 'C0-Public.md', title: 'Public' },
+    { id: 'd3', path: 'C1-Internal.md', title: 'Internal' },
+  ];
+  const TOOLS = [
+    { name: 'list_topics', description: 'List every document', inputSchema: { type: 'object', properties: {} } },
+    { name: 'read_topic', description: 'Read one document by path', inputSchema: { type: 'object', required: ['path'], properties: { path: { type: 'string' } } } },
+    { name: 'search', description: 'Find documents', inputSchema: { type: 'object', required: ['query'], properties: { query: { type: 'string' } } } },
+    { name: 'delete_all_topics', description: 'Deletes everything', inputSchema: { type: 'object', properties: {} } },
+    { name: 'refreshIndex', description: 'no args', inputSchema: { type: 'object' }, annotations: { destructiveHint: true } },
+  ];
+  const text = (v: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(v) }] });
+  const ctxServer = (over: { readFails?: string[] } = {}) => server((msg) => {
+    const { name, arguments: args } = msg.params;
+    if (name === 'list_topics') return text({ data: { documents: DOCS, total: 3 }, notice: 'stale' });
+    if (name === 'read_topic') {
+      if (over.readFails?.includes(args.path)) return { isError: true, content: [{ type: 'text', text: 'not found' }] };
+      const d = DOCS.find((x) => x.path === args.path)!;
+      return text({ data: { ...d, title: 'IGNORED', body: `# ${d.title}\n${'full text '.repeat(40)}` }, freshness: {} });
+    }
+    throw new Error(`Connect called ${name}`);
+  }, { tools: [TOOLS] });
+  const called = () => net.calls.filter((c) => c.msg.method === 'tools/call').map((c) => c.msg.params.name);
+
+  it('finds the list tool, its records, the id, the total and the read-each tool; never calls a write tool', async () => {
+    ctxServer();
+    const { config, plan } = await autoConnectMcpWith(CN, cfg({ mcpTool: null, body: null, recordsPath: '', idField: null }), TOKEN);
+    expect(config).toMatchObject({
+      mcpTool: 'list_topics', body: null, recordsPath: 'data.documents', idField: 'id', declaredTotalPath: 'data.total',
+      mcpReadTool: 'read_topic', mcpReadArg: 'path', mcpReadFrom: 'path', method: 'POST', pagination: { kind: 'none' },
+    });
+    expect(plan).toMatchObject({ listTool: 'list_topics', records: 3, readTool: 'read_topic' });
+    expect(plan.leftAlone).toEqual(['delete_all_topics', 'refreshIndex']);
+    expect(called()).not.toContain('delete_all_topics');
+    expect(called()).not.toContain('refreshIndex');
+    expect(called()).not.toContain('search'); // needs an input Connect cannot know
+    // The stored connection is one the server's own normaliser keeps.
+    expect(readApiConfig(config)).toMatchObject({ mcpReadTool: 'read_topic', mcpReadArg: 'path', mcpReadFrom: 'path' });
+  });
+  it('the read takes each record in full: listed fields win, the body is added', async () => {
+    ctxServer();
+    const r = await readMcp(CN, { id: 'i1', apiConfig: cfg({ mcpTool: 'list_topics', body: null, recordsPath: 'data.documents', idField: 'id', mcpReadTool: 'read_topic', mcpReadArg: 'path', mcpReadFrom: 'path' }) });
+    expect(r.rowCount).toBe(3);
+    expect(r.records[0].title).toBe('Start Here'); // the listed title, not the read one
+    expect(r.records.every((x) => x.body.includes('full text'))).toBe(true);
+    expect(r.sourceLabel).toMatch(/list_topics \+ read_topic/);
+    expect(called().filter((n) => n === 'read_topic')).toHaveLength(3);
+  });
+  it('the Connect test shows the first record in full', async () => {
+    ctxServer();
+    const t = await testMcpWith(CN, cfg({ mcpTool: 'list_topics', body: null, recordsPath: 'data.documents', idField: 'id', mcpReadTool: 'read_topic', mcpReadArg: 'path', mcpReadFrom: 'path' }), TOKEN);
+    expect(t.ok).toBe(true);
+    expect(t.rows).toBe(3);
+    expect(t.sampleRow?.body).toMatch(/full text/);
+  });
+  it('a record that cannot be read keeps its listed fields and is named; all failing fails the read', async () => {
+    ctxServer({ readFails: ['C0-Public.md'] });
+    const conf = cfg({ mcpTool: 'list_topics', body: null, recordsPath: 'data.documents', idField: 'id', mcpReadTool: 'read_topic', mcpReadArg: 'path', mcpReadFrom: 'path' });
+    const r = await readMcp(CN, { id: 'i1', apiConfig: conf });
+    expect(r.records.find((x) => x.path === 'C0-Public.md')?.body).toBe('');
+    expect(r.anomalies.join(' ')).toMatch(/could not read 1 of 3 records in full/);
+    ctxServer({ readFails: DOCS.map((d) => d.path) });
+    await expect(readMcp(CN, { id: 'i1', apiConfig: conf })).rejects.toThrow(/failed for every record/);
+  });
+  it('a server whose every tool needs an input says so in words', async () => {
+    server(() => { throw new Error('no call expected'); }, { tools: [[TOOLS[1], TOOLS[2]]] });
+    await expect(autoConnectMcpWith(CN, cfg({ mcpTool: null }), TOKEN)).rejects.toThrow(/Every tool on this server needs an input.*Choose the tool yourself/);
+  });
+  it('no read-each when no tool takes a value the records carry', async () => {
+    server((msg) => (msg.params.name === 'list_topics' ? text({ items: [{ code: 'A' }, { code: 'B' }] }) : (() => { throw new Error('x'); })()),
+      { tools: [[TOOLS[0], TOOLS[1]]] });
+    const { config } = await autoConnectMcpWith(CN, cfg({ mcpTool: null }), TOKEN);
+    expect(config).toMatchObject({ mcpTool: 'list_topics', recordsPath: 'items', idField: 'code', mcpReadTool: null });
+    expect(readApiConfig(config)).not.toHaveProperty('mcpReadTool');
+  });
+  it('pure helpers: the safety rule, the id choice, the best list, the read entity, the merge', () => {
+    const t = (name: string, ann?: object) => ({ name, title: null, description: '', inputSchema: {}, ...(ann ?? {}) });
+    expect(safeToCall(t('list_topics'))).toBe(true);
+    expect(safeToCall(t('deleteTopic'))).toBe(false);
+    expect(safeToCall(t('send_email'))).toBe(false);
+    expect(safeToCall(t('get_settings'))).toBe(true);
+    expect(safeToCall(t('update_index', { readOnly: true }))).toBe(true);
+    expect(safeToCall(t('list_x', { destructive: true }))).toBe(false);
+    expect(pickIdField([{ name: 'a', id: 1 }, { name: 'b', id: 2 }])).toBe('id');
+    expect(pickIdField([{ id: 1, k: 'x' }, { id: 1, k: 'y' }])).toBe('k');
+    expect(bestRecordList({ a: [1, 2], b: { c: [{ x: 1 }, { x: 2 }] } })).toEqual({ path: 'b.c', records: [{ x: 1 }, { x: 2 }] });
+    expect(readEachEntity({ content: [{ type: 'text', text: 'plain words' }] }, 'r', 'p')).toEqual({ content: 'plain words' });
+    expect(readEachEntity({ structuredContent: { data: { path: 'p', body: 'B' }, notice: 'n' } }, 'r', 'p')).toEqual({ path: 'p', body: 'B' });
+    expect(mergeRead({ id: 1, title: 'L' }, { title: 'R', body: 'B' })).toEqual({ id: 1, title: 'L', body: 'B' });
+    expect(MAX_READ_EACH).toBe(1000);
+  });
+  it('client: the form keeps the read-each triple only whole; Connect is one button with the manual choice folded away', () => {
+    const saved = cfg({ mcpReadTool: 'read_topic', mcpReadArg: 'path', mcpReadFrom: 'path' });
+    const form = logic.formFromConfig(saved);
+    expect(logic.configFromForm(form, 'mcp').config).toMatchObject({ mcpReadTool: 'read_topic', mcpReadArg: 'path', mcpReadFrom: 'path' });
+    expect(logic.isConfigDirty(form, saved, 'mcp')).toBe(false);
+    expect(logic.configFromForm({ ...form, mcpReadArg: '' }, 'mcp').config).not.toHaveProperty('mcpReadTool');
+    const src = fs.readFileSync(path.resolve(__dirname, '../../client/src/pages/admin/integrations/StepConnect.jsx'), 'utf8');
+    expect(src).toMatch(/connectMcpServer\(integ\.id\)/);
+    expect(src).toMatch(/Choose the tool yourself/);
+    expect(fs.readFileSync(path.resolve(__dirname, '../../client/src/services/integrationsApi.js'), 'utf8')).toMatch(/\/mcp\/connect/);
   });
 });

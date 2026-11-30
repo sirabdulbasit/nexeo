@@ -68,7 +68,7 @@ import {
 } from '../../services/integrations/types';
 import { sourceProblem, testSource } from '../../services/integrations/sources';
 import { readApiConfig, testApiWith } from '../../services/integrations/sources/apiReader';
-import { listMcpTools, testMcpTokenWith } from '../../services/integrations/sources/mcpReader';
+import { autoConnectMcp, listMcpTools, testMcpTokenWith } from '../../services/integrations/sources/mcpReader';
 import { attachApiDocument, readApiDocument } from '../../services/integrations/sources/docReader';
 import { getPreview, previewPage } from '../../services/integrations/engine/previewStore';
 import { tryDocumentKeys } from '../../services/integrations/sources/docKeys';
@@ -704,6 +704,31 @@ router.get('/:id/mcp/tools', handle('GET /:id/mcp/tools', async (req, res) => {
   } catch (err) {
     res.json({ tools: [], reason: (err as Error).message });
   }
+}));
+
+/**
+ * Founder 30 Nov 2026: "when i mentioned it MCP server in Step 1 (basics) then Connect should be simple" — like
+ * adding a connector in Claude. With the SAVED address and sign-in and the STORED token, Nexeo lists the tools,
+ * chooses the one that lists the records and the one that reads each record in full (never a tool that looks
+ * like it changes something), and stores that connection. The client then runs the usual connection test, which
+ * records the pass. A failure stores nothing and says why in words.
+ */
+router.post('/:id/mcp/connect', handle('POST /:id/mcp/connect', async (req, res) => {
+  const cn = tenantOf(req);
+  const id = idParam(req);
+  const integ = await requireIntegration(cn, id);
+  if (integ.sourceKind !== 'mcp') throw new HttpError(400, 'This integration does not read an MCP server.', { field: 'sourceKind' });
+  const cfg = readApiConfig(integ.apiConfig);
+  if (!cfg) throw new HttpError(400, 'Enter the MCP server address (https://…) first.', { field: 'apiConfig' });
+  let found;
+  try {
+    found = await autoConnectMcp(cn, { id, apiConfig: cfg });
+  } catch (err) {
+    res.json({ connected: false, reason: (err as Error).message, integration: integ });
+    return;
+  }
+  const integration = await updateIntegration(cn, id, { apiConfig: found.config });
+  res.json({ connected: true, plan: found.plan, integration });
 }));
 
 // ── Step 3: Mapping ────────────────────────────────────────────────────────

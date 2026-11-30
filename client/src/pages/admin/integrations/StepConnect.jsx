@@ -36,7 +36,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   updateIntegration, checkConnection, proposeAndWait, setIntegrationSecret, errorText,
-  uploadSourceFile, getSourceFile, FILE_MAX_BYTES, FILE_ACCEPT, listMcpTools,
+  uploadSourceFile, getSourceFile, FILE_MAX_BYTES, FILE_ACCEPT, listMcpTools, connectMcpServer,
 } from '../../../services/integrationsApi';
 import { proposalStageText } from './WorkingOverlay';
 import { C, s, vm, btn, pill, formatPkt, stageHasMapping, OneRecord } from './integrationUi';
@@ -81,6 +81,9 @@ export default function StepConnect({ integ, setInteg, setMsg, signal, setWorkin
   // DEF-447: the MCP server's tools, once listed (null = not asked yet).
   const [tools, setTools] = useState(null);
   const [toolsReason, setToolsReason] = useState('');
+  // Founder 30 Nov 2026 (simple Connect): what Nexeo chose when it connected by itself.
+  const [plan, setPlan] = useState(null);
+  const [connectErr, setConnectErr] = useState('');
 
   useEffect(() => {
     if (!isFile || !sourceFile || tabs !== null || !integ?.id) return;
@@ -217,6 +220,36 @@ export default function StepConnect({ integ, setInteg, setMsg, signal, setWorkin
     }
   }
 
+  /**
+   * Founder 30 Nov 2026: "when i mentioned it MCP server in Step 1 (basics) then Connect should be simple" — like
+   * adding a connector in Claude. The address, sign-in and a typed token are stored first; the server then chooses
+   * the tool that lists the records and the one that reads each in full, and the usual test runs and records the pass.
+   */
+  async function connectMcp() {
+    setBusy(true);
+    setError('');
+    setConnectErr('');
+    setPlan(null);
+    setResult(null);
+    try {
+      if (secretTyped) {
+        const stored = await submitSecret({ fromTest: true });
+        if (!stored) { setConnectErr('Not connected: the token you typed was not accepted (see under the token box).'); return; }
+      } else if (dirty) await saveConnection();
+      const res = await connectMcpServer(integ.id);
+      if (res.integration) { setInteg(res.integration); setForm(initialForm(res.integration)); }
+      if (!res.connected) { setConnectErr(res.reason || 'Nexeo could not connect to this MCP server by itself.'); return; }
+      setPlan(res.plan);
+      const { result: r, integration } = await checkConnection(integ.id);
+      setResult(r);
+      if (integration) setInteg(integration);
+    } catch (e) {
+      setConnectErr(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   /** DEF-368: choosing a file uploads it straight away (owner 10-26 lesson: a picked file
    *  that only sat in the chooser was "missed" on continue). */
   async function uploadFile(chosen) {
@@ -278,7 +311,7 @@ export default function StepConnect({ integ, setInteg, setMsg, signal, setWorkin
             ? 'Filled in from your document where it said enough. Correct anything that is wrong, then test it — a document can be out of date or describe a different deployment.'
             : 'Fill in the connection, then test it. Attaching the API document in Basics and pressing Read with AI fills most of this for you.')
           : isMcp
-            ? 'Enter the MCP server’s address and how Nexeo signs in, list its tools, pick the one that returns the records, then test it — the test calls that tool for real.'
+            ? 'Enter the MCP server’s address, how Nexeo signs in and the token, then press Connect. Nexeo finds the tool that lists the records and the one that reads each in full, and tests it for real.'
           : isFile
             ? 'Upload the spreadsheet that holds the data, then test it — the test reads the uploaded copy for real.'
             : 'Paste the link to the Google Sheet tab that holds the data, then test it — the test reads the sheet for real.'}
@@ -318,9 +351,28 @@ export default function StepConnect({ integ, setInteg, setMsg, signal, setWorkin
           needsToken={needsSecret(form.authScheme) && !integ?.hasSecret && secret.length === 0}
           onList={loadTools}
           onPick={(tool) => {
-            setForm((f) => ({ ...f, mcpTool: tool.name, body: f.mcpTool === tool.name ? f.body : mcpArgsFromSchema(tool.inputSchema) }));
+            // Choosing a tool by hand drops the automatic read-each (it was chosen for the other tool).
+            setForm((f) => (f.mcpTool === tool.name ? f : { ...f, mcpTool: tool.name, body: mcpArgsFromSchema(tool.inputSchema), mcpReadTool: '', mcpReadArg: '', mcpReadFrom: '' }));
             setResult(null);
           }}
+          tokenBox={needsSecret(form.authScheme) ? (
+            <SecretField
+              isMcp
+              integ={integ}
+              authScheme={form.authScheme}
+              secret={secret}
+              setSecret={setSecret}
+              outcome={secretOutcome}
+              busy={busy}
+              canSave={!(built?.errors ?? []).length}
+              onSave={saveSecretOnly}
+            />
+          ) : null}
+          plan={plan}
+          canConnect={!busy && !!form.baseUrl.trim() && !(built?.errors ?? []).some((e) => /address/i.test(e))
+            && (!needsSecret(form.authScheme) || !!integ?.hasSecret || secret.length > 0)}
+          onConnect={connectMcp}
+          connectError={connectErr}
         />
       ) : isApi ? (
         <ApiConnectionForm
@@ -432,7 +484,7 @@ export default function StepConnect({ integ, setInteg, setMsg, signal, setWorkin
         </div>
       )}
 
-      {isConn && needsSecret(form.authScheme) && (
+      {isConn && !isMcp && needsSecret(form.authScheme) && (
         <SecretField
           isMcp={isMcp}
           integ={integ}
@@ -655,7 +707,7 @@ function ApiConnectionForm({ form, setField, hasReading, resetToDraft, errors })
  * settings as JSON, and where the records are in its answer. Nothing is guessed: the
  * tool's settings start from the defaults its own schema declares.
  */
-function McpConnectionForm({ form, setField, errors, tools, toolsReason, busy, canList, needsToken, onList, onPick }) {
+function McpConnectionForm({ form, setField, errors, tools, toolsReason, busy, canList, needsToken, onList, onPick, tokenBox, plan, canConnect, onConnect, connectError }) {
   const f = form;
   const input = (k, props = {}) => (
     <input
@@ -694,6 +746,36 @@ function McpConnectionForm({ form, setField, errors, tools, toolsReason, busy, c
         {f.authScheme === 'API_KEY' && field('Key header name', input('authHeaderName', { mono: true, placeholder: 'X-API-Key' }), null, 'authHeaderName')}
       </div>
 
+      {tokenBox}
+
+      {/* Founder 30 Nov 2026: the one button. Nexeo chooses the tools itself; nothing that changes data is called. */}
+      <div style={vm.divider}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <button type="button" style={btn(f.mcpTool && !connectError ? 'outline' : 'primary', { disabled: !canConnect })} disabled={!canConnect} onClick={onConnect}>
+            {busy ? 'Connecting…' : f.mcpTool ? 'Connect again' : 'Connect'}
+          </button>
+          <span style={{ ...s.hint, marginTop: 0 }}>
+            {needsToken ? 'Enter the token above first.' : 'Nexeo signs in, finds the tool that lists the records and the one that reads each in full, then tests it. Tools that change data are never called.'}
+          </span>
+        </div>
+        {connectError && <div style={vm.bad}>{connectError}</div>}
+        {f.mcpTool && !connectError && (
+          <div style={{ ...vm.notes, marginTop: 10 }}>
+            <strong>{plan ? 'Connected.' : 'Connection.'}</strong>{' '}
+            Records come from <span style={s.mono}>{f.mcpTool}</span>
+            {plan ? ` (${plan.records} found)` : ''}
+            {f.mcpReadTool
+              ? <>; each is read in full with <span style={s.mono}>{f.mcpReadTool}</span> (by its <span style={s.mono}>{f.mcpReadFrom}</span>).</>
+              : '.'}
+            {plan?.leftAlone?.length > 0 && (
+              <div style={{ ...s.hint, marginTop: 4 }}>Left alone (they look like they change data): {plan.leftAlone.join(', ')}.</div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <details style={{ marginTop: 4 }}>
+        <summary style={{ cursor: 'pointer', color: 'var(--text-muted, inherit)' }}>Choose the tool yourself</summary>
       <div style={vm.divider}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <button type="button" style={btn(list.length ? 'outline' : 'primary', { disabled: !canList })} disabled={!canList} onClick={onList}>
@@ -748,8 +830,15 @@ function McpConnectionForm({ form, setField, errors, tools, toolsReason, busy, c
             {field('How a record is identified', input('idField', { mono: true, placeholder: 'id' }), 'Keeps each knowledge page tied to its record.', 'idField')}
             {field('Where the total count is (optional)', input('declaredTotalPath', { mono: true, placeholder: 'total' }), 'Lets a run notice when the tool returned fewer records than it says exist.', 'declaredTotalPath')}
           </div>
+          {f.mcpReadTool && (
+            <div style={{ ...s.hint, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              Each record is read in full with <span style={s.mono}>{f.mcpReadTool}</span> ({f.mcpReadArg} = the record’s {f.mcpReadFrom}).
+              <button type="button" style={btn('outline', { small: true })} onClick={() => { setField('mcpReadTool', ''); setField('mcpReadArg', ''); setField('mcpReadFrom', ''); }}>Stop reading each</button>
+            </div>
+          )}
         </>
       )}
+      </details>
 
       {errors.length > 0 && (
         <div style={s.warnBox}>
@@ -788,7 +877,7 @@ function SecretField({ isMcp, integ, authScheme, secret, setSecret, outcome, bus
         </button>
       </div>
       <p style={s.hint}>Stored encrypted, never shown again. It is sent only to the {isMcp ? 'server address' : 'web address'} above, and only kept if the {isMcp ? 'MCP server lets Nexeo in' : 'API accepts it'}.</p>
-      <p style={s.hint}>{isMcp ? 'List the tools and' : ''} Test the connection {isMcp ? 'use' : 'above uses'} what you type here: it is stored first, then {isMcp ? 'they run' : 'the test runs'} with it.</p>
+      <p style={s.hint}>{isMcp ? 'Connect uses' : 'Test the connection above uses'} what you type here: it is stored first, then {isMcp ? 'Connect runs' : 'the test runs'} with it.</p>
       {integ?.hasSecret && <p style={{ ...s.hint, color: C.ok }}>A secret is stored.</p>}
       {/* DEF-367 — as Vision Metric does: the keys printed in the document are tried for you. */}
       {integ?.docHasKeys && !integ?.hasSecret && (

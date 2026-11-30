@@ -252,6 +252,11 @@ export interface ApiConfig {
   /** DEF-447, sourceKind 'mcp' only: the MCP tool whose answer holds the records.
    *  Its arguments are `body`; baseUrl is the server's MCP endpoint itself. */
   mcpTool?: string | null;
+  /** Founder 30 Nov 2026 (simple Connect), sourceKind 'mcp' only: a tool called once per listed record to read
+   *  it in full, as `{[mcpReadArg]: record[mcpReadFrom]}`; its fields are added to the record. */
+  mcpReadTool?: string | null;
+  mcpReadArg?: string | null;
+  mcpReadFrom?: string | null;
 }
 
 /** What the AI made of the API document (integration_syncs.api_doc_reading).

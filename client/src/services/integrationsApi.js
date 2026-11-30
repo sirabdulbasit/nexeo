@@ -87,6 +87,13 @@ export async function listMcpTools(id) {
   return { tools: Array.isArray(data?.tools) ? data.tools : [], reason: data?.reason ?? null };
 }
 
+/** Founder 30 Nov 2026: Connect by itself — Nexeo chooses the tools from the saved address and stored token.
+ *  Never throws for a server that cannot be used: `connected` is false and `reason` says why. */
+export async function connectMcpServer(id) {
+  const { data } = await api.post(`${BASE}/${encodeURIComponent(id)}/mcp/connect`, {});
+  return { connected: !!data?.connected, plan: data?.plan ?? null, reason: data?.reason ?? null, integration: data?.integration ?? null };
+}
+
 export async function checkConnection(id) {
   const { data } = await api.get(`${BASE}/${encodeURIComponent(id)}/connection-check`);
   // `note`: DEF-367 — set when a key printed in the API document was tested and kept.

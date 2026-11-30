@@ -459,3 +459,22 @@ inbound — done (DEF-447, §2d); outbound MCP held (owner 11-12).
 - (c) **Recommended (30 Nov 14:55):** do the loopback on this box itself. A NAT rule sends this server's own calls to `160.187.160.9:443` straight to its haproxy at `172.16.155.26:443`. It is the same front door: the certificate fingerprint matches (`F2:EA:DC:C1:…:4E:51:2F:88:E3` on both). The guard is untouched, because the name still resolves to a public address, and nothing becomes reachable that the internet cannot already reach. Command: `iptables -t nat -A OUTPUT -d 160.187.160.9/32 -p tcp --dport 443 -m comment --comment nexeo-hairpin -j DNAT --to-destination 172.16.155.26:443`. Persisted by a systemd oneshot, since netfilter-persistent is not installed. Undo with the same command using `-D`. My attempt was refused by the session's permission rules, so it waits on the founder.
 
 Also seen: TMC Context's own sync reported "stale (318 min)" at 13:35 PKT.
+
+## 2k. MCP: Connect by itself, like a connector in Claude (founder 30 Nov 2026; D-348)
+
+**Founder, 30 Nov:** "can't any mcp be configured like Settings → Connectors → Add custom connector: URL, sign-in, Authorization = Bearer" … "when i mentioned it MCP server in Step 1 (basics) then Connect should be simple" … "Connect screen should be as per 'Where does the data come from?' step 1".
+
+**What Connect is now for an MCP server:** the address, how Nexeo signs in, the token, and ONE button, **Connect**. The tool list, the tool's settings JSON, "where the records are", the id and the total are folded under **Choose the tool yourself**, for a server Connect cannot read by itself.
+
+**What Connect does (`POST /:id/mcp/connect` → `mcpReader.autoConnectMcpWith`):**
+1. Signs in and lists the tools.
+2. Never calls a tool that looks like it changes something: the server's `destructiveHint`, or a name with a write word (create, update, delete, send, …). `readOnlyHint: true` overrides the name. These are reported as "left alone".
+3. Calls the safe tools that need no input (at most 4, listing names first) and keeps the one whose answer holds the most records. Records path, id field (filled and unique; `id`, `uuid`, `key`, `path`, … first) and a total beside the list are taken from that answer.
+4. Looks for a READ tool: safe, ONE required input whose name is a field the records carry (for example `read_topic(path)`). It is tried on the first record and kept only when it adds fields. It is then stored as `mcpReadTool` / `mcpReadArg` / `mcpReadFrom`, kept only as a complete triple.
+5. Stores the connection. The client then runs the usual connection test, which records the pass and shows the first record IN FULL.
+
+**Runs:** with a read tool, every listed record is read in full (4 at a time, at most `MAX_READ_EACH` = 1,000 per run, after which the read is TRUNCATED). The listed fields win, and the read tool's fields are added; prose becomes `content`. A record that fails keeps its listed fields and is named in the run's anomalies. If every record fails, the read fails. Still deterministic and model-free at run time.
+
+**Why (TMC Context, 30 Nov):** its `search` needs a query and returns ~350-character excerpts, and `list_topics` gives only id, path and title. Full text comes only from `read_topic` per document.
+
+**Verified:** `tests/def447IntegrationMcpSource.test.ts` §10, 8 new tests (44 in the file): a fake server shaped like TMC Context, with a delete tool and a destructive-hinted tool that must never be called. Mutation-checked (a safety rule that calls everything turns 2 tests red; a merge where read fields win turns 1 red). Matrix: tsc clean; vitest 545 files, 5,917 passed, 0 failed; diff-check clean.

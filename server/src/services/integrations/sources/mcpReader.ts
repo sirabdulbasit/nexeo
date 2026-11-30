@@ -64,6 +64,9 @@ export interface McpTool {
   description: string;
   /** The tool's JSON Schema for its arguments, as the server sent it (may be {}). */
   inputSchema: Record<string, unknown>;
+  /** The server's own hints (MCP tool annotations), when it sends them. */
+  readOnly?: boolean | null;
+  destructive?: boolean | null;
 }
 
 export interface McpRef {
@@ -207,6 +210,8 @@ class McpSession {
           title: typeof t.title === 'string' ? t.title.slice(0, 200) : null,
           description: typeof t.description === 'string' ? t.description.slice(0, 1000) : '',
           inputSchema: isObj(t.inputSchema) ? t.inputSchema : {},
+          ...(isObj(t.annotations) && typeof t.annotations.readOnlyHint === 'boolean' ? { readOnly: t.annotations.readOnlyHint } : {}),
+          ...(isObj(t.annotations) && typeof t.annotations.destructiveHint === 'boolean' ? { destructive: t.annotations.destructiveHint } : {}),
         });
         if (tools.length >= MAX_TOOLS) return tools;
       }
@@ -339,7 +344,9 @@ export async function testMcpWith(cn: string, cfg: ApiConfig, secret: string | n
     if (records.length === 0) {
       return { ...fail(`The tool "${cfg.mcpTool}" answered, but its list is empty — there is nothing to map. Check the tool's arguments.`), pageRecords: 0, declaredTotal };
     }
-    const sampleRow = flattenRecord(records[0]);
+    // Read-each: the sample shows the record IN FULL, as a run will store it (one extra call).
+    const sampled = cfg.mcpReadTool && cfg.mcpReadArg && cfg.mcpReadFrom ? (await readEach(s, cfg, records.slice(0, 1))).records[0] : records[0];
+    const sampleRow = flattenRecord(sampled);
     const idMissing = measureIdentity(records, cfg.idField);
     return {
       ok: true, rows: records.length, columns: Object.keys(sampleRow), sampleRow,
@@ -384,6 +391,12 @@ export async function readMcp(cn: string, ref: McpRef): Promise<ReadResult> {
       truncatedReason = truncatedReason ? `${truncatedReason} ${msg}` : msg;
     } else if (raw.length > declaredTotal) anomalies.push(`Read ${raw.length} records but the tool declared ${declaredTotal}.`);
   }
+  if (cfg.mcpReadTool && cfg.mcpReadArg && cfg.mcpReadFrom) {
+    const each = await readEach(s, cfg, raw);
+    raw = each.records;
+    anomalies.push(...each.anomalies);
+    if (each.truncatedReason) truncatedReason = truncatedReason ? `${truncatedReason} ${each.truncatedReason}` : each.truncatedReason;
+  }
   const flat = raw.map((r) => flattenRecord(r));
   const headers: string[] = [];
   const seen = new Set<string>();
@@ -393,10 +406,261 @@ export async function readMcp(cn: string, ref: McpRef): Promise<ReadResult> {
     for (const h of headers) full[h] = r[h] ?? '';
     return full;
   });
-  log.info('mcp read', { clientNumber: cn, integrationId: ref.id, host: safeHost(cfg.baseUrl), tool: cfg.mcpTool, records: records.length, truncated: !!truncatedReason });
+  log.info('mcp read', { clientNumber: cn, integrationId: ref.id, host: safeHost(cfg.baseUrl), tool: cfg.mcpTool, readTool: cfg.mcpReadTool ?? null, records: records.length, truncated: !!truncatedReason });
   return {
     records, headers, rowCount: records.length,
     truncated: !!truncatedReason, ...(truncatedReason ? { truncatedReason } : {}),
-    anomalies, sourceLabel: `${where(cfg)} › ${cfg.mcpTool}`, declaredTotal, pagesRead: 1,
+    anomalies, sourceLabel: `${where(cfg)} › ${cfg.mcpTool}${cfg.mcpReadTool ? ` + ${cfg.mcpReadTool}` : ''}`, declaredTotal, pagesRead: 1,
   };
+}
+// ── Read each record in full (a list tool, then a read tool per record) ───
+//
+// Founder 30 Nov 2026: "when i mentioned it MCP server in Step 1 then Connect should be simple", like adding a
+// connector in Claude (address, sign-in, token). Many MCP servers list records briefly (id, title) and give the
+// full record through a second tool (list_topics → read_topic). The connection may therefore name a READ tool:
+// `mcpReadTool` is called once per listed record with `{[mcpReadArg]: record[mcpReadFrom]}`, and the fields it
+// returns are added to that record (the listed fields win). Still deterministic and model-free at run time.
+
+/** Read-each calls in one read at most; records past it keep their listed fields and the read is TRUNCATED. */
+export const MAX_READ_EACH = 1000;
+/** Read-each calls in flight at once. */
+const READ_EACH_PARALLEL = 4;
+
+/**
+ * The record a read tool answered, as fields. Unlike a list tool, prose IS the content here (a document's text),
+ * so it is kept as `content`. When the answer wraps the record (`{data: {...}, notice}`), the object that echoes
+ * the value we sent is the record. Exported for tests.
+ */
+export function readEachEntity(result: Record<string, unknown>, tool: string, sent: unknown): Record<string, unknown> {
+  const texts = (Array.isArray(result.content) ? result.content : [])
+    .filter((c): c is Record<string, unknown> => isObj(c) && c.type === 'text' && typeof c.text === 'string')
+    .map((c) => c.text as string);
+  if (result.isError === true) throw new ApiReadError(`The tool "${tool}" reported an error: ${(texts.join(' ') || 'no details').slice(0, 300)}`);
+  let data: unknown = result.structuredContent ?? null;
+  if (data === null) {
+    if (!texts.length) return {};
+    const joined = texts.join('\n');
+    try { data = JSON.parse(texts.length === 1 ? texts[0] : joined); } catch { return { content: joined }; }
+  }
+  if (typeof data === 'string') return { content: data };
+  if (!isObj(data)) return { content: JSON.stringify(data) };
+  const echoes = (o: Record<string, unknown>) => Object.values(o).some((v) => v !== null && typeof v !== 'object' && String(v) === String(sent));
+  if (echoes(data)) return data;
+  for (const v of Object.values(data)) if (isObj(v) && echoes(v)) return v;
+  return data;
+}
+
+/** The listed record with the read tool's fields added (the listed fields win). Exported for tests. */
+export function mergeRead(record: unknown, entity: Record<string, unknown>): unknown {
+  if (!isObj(record)) return record;
+  const out: Record<string, unknown> = { ...record };
+  for (const [k, v] of Object.entries(entity)) if (!(k in out)) out[k] = v;
+  return out;
+}
+
+async function readEach(s: McpSession, cfg: ApiConfig, raw: unknown[]): Promise<{ records: unknown[]; anomalies: string[]; truncatedReason: string | null }> {
+  const tool = cfg.mcpReadTool!;
+  const arg = cfg.mcpReadArg!;
+  const from = cfg.mcpReadFrom!;
+  const out = [...raw];
+  const upto = Math.min(raw.length, MAX_READ_EACH);
+  let i = 0, done = 0, failed = 0, skipped = 0;
+  let firstFail = '';
+  const worker = async () => {
+    while (i < upto) {
+      const n = i++;
+      const value = lookupPath(raw[n], from);
+      if (value === null || value === undefined || typeof value === 'object' || String(value).trim() === '') { skipped++; continue; }
+      try {
+        out[n] = mergeRead(raw[n], readEachEntity(await s.callTool(tool, { [arg]: value }), tool, value));
+        done++;
+      } catch (err) {
+        failed++;
+        if (!firstFail) firstFail = adminReason(err);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(READ_EACH_PARALLEL, Math.max(upto, 1)) }, worker));
+  if (upto > 0 && done === 0 && failed > 0) throw new ApiReadError(`Reading each record with "${tool}" failed for every record. ${firstFail}`);
+  const anomalies: string[] = [];
+  if (failed) anomalies.push(`"${tool}" could not read ${failed} of ${upto} records in full (first: ${firstFail.slice(0, 200)}); they keep their listed fields.`);
+  if (skipped) anomalies.push(`${skipped} record(s) have no "${from}", so they were not read in full.`);
+  const truncatedReason = raw.length > MAX_READ_EACH
+    ? `Only the first ${MAX_READ_EACH} records were read in full with "${tool}"; the rest keep their listed fields.` : null;
+  return { records: out, anomalies, truncatedReason };
+}
+
+// ── Connect by itself: choose the list tool and the read tool ─────────────
+
+/** A tool whose name or hints say it changes something is never called by Connect. */
+const WRITE_WORD = /(^|_)(create|add|insert|update|edit|set|put|patch|delete|remove|del|drop|send|post|write|upload|move|rename|archive|approve|reject|cancel|run|execute|exec|trigger|start|stop|reset|assign|invite|publish|submit|pay|transfer|purchase|sync|import|save|clear|close|open_ticket|reply|forward|mark|label|share|grant|revoke|kill|restart|deploy)(_|$)/i;
+const words = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').toLowerCase();
+/** Exported for tests. */
+export function safeToCall(t: McpTool): boolean {
+  if (t.destructive === true) return false;
+  if (t.readOnly === true) return true;
+  return !WRITE_WORD.test(words(t.name));
+}
+const requiredOf = (t: McpTool): string[] => (Array.isArray(t.inputSchema.required) ? t.inputSchema.required.filter((x): x is string => typeof x === 'string') : []);
+function defaultsOf(t: McpTool): Record<string, unknown> {
+  const props = isObj(t.inputSchema.properties) ? t.inputSchema.properties : {};
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(props)) if (isObj(v) && 'default' in v) out[k] = v.default;
+  return out;
+}
+function listScore(t: McpTool): number {
+  const w = words(t.name);
+  let n = 0;
+  if (/(^|_)(list|all|export|dump|index|catalog|catalogue|browse|enumerate)(_|$)/.test(w)) n += 3;
+  if (/(^|_)(search|find|query|lookup)(_|$)/.test(w)) n -= 2;
+  if (/(^|_)(health|ping|status|version|whoami|info|help|echo|time)(_|$)/.test(w)) n -= 3;
+  if (t.readOnly === true) n += 1;
+  return n;
+}
+function readScore(t: McpTool): number {
+  const w = words(t.name);
+  let n = 0;
+  if (/(^|_)(read|get|fetch|open|detail|details|show|view|load|retrieve)(_|$)/.test(w)) n += 3;
+  if (/(^|_)(search|find|query|lookup|list)(_|$)/.test(w)) n -= 3;
+  if (t.readOnly === true) n += 1;
+  return n;
+}
+
+/** The list in an answer that holds the most records (objects). Exported for tests. */
+export function bestRecordList(data: unknown): { path: string; records: unknown[] } | null {
+  let best: { path: string; records: unknown[] } | null = null;
+  for (const p of arrayPaths(data)) {
+    const path = p === '(the whole answer)' ? '' : p;
+    const at = lookupPath(data, path);
+    if (!Array.isArray(at)) continue;
+    const objs = at.filter(isObj).length;
+    if (objs > 0 && (!best || objs > best.records.length)) best = { path, records: at };
+  }
+  return best;
+}
+const ID_NAMES = ['id', 'uuid', 'key', 'path', 'slug', 'uri', 'code', 'number', 'name'];
+/** The field that names a record: filled and unique in every record, preferring the usual id names. Exported for tests. */
+export function pickIdField(records: unknown[]): string | null {
+  const first = records.find(isObj);
+  if (!first) return null;
+  const unique = (k: string) => {
+    const seen = new Set<string>();
+    for (const r of records) {
+      const v = isObj(r) ? r[k] : undefined;
+      if (v === null || v === undefined || typeof v === 'object' || String(v).trim() === '') return false;
+      const t = String(v).trim().toLowerCase();
+      if (seen.has(t)) return false;
+      seen.add(t);
+    }
+    return true;
+  };
+  const keys = Object.keys(first);
+  for (const name of ID_NAMES) { const k = keys.find((x) => x.toLowerCase() === name); if (k && unique(k)) return k; }
+  for (const k of keys) if (/(^|_)id$|Id$/.test(k) && unique(k)) return k;
+  return keys.find(unique) ?? null;
+}
+function totalPathNear(data: unknown, recordsPath: string, count: number): string | null {
+  const parent = recordsPath.includes('.') ? recordsPath.slice(0, recordsPath.lastIndexOf('.')) : '';
+  const holder = lookupPath(data, parent);
+  if (!isObj(holder)) return null;
+  for (const k of ['total', 'totalCount', 'total_count', 'count', 'totalItems', 'total_items']) {
+    const n = declaredNumber(holder[k]);
+    if (n !== null && n >= count) return parent ? `${parent}.${k}` : k;
+  }
+  return null;
+}
+
+export interface McpConnectPlan {
+  listTool: string;
+  records: number;
+  recordsPath: string;
+  idField: string | null;
+  readTool: string | null;
+  readArg: string | null;
+  readFrom: string | null;
+  /** Tools Connect left alone because they look like they change something. */
+  leftAlone: string[];
+}
+
+/**
+ * Connect by itself (founder 30 Nov 2026). With only the address, sign-in and token: list the tools, call the
+ * read-only ones that need no input, keep the one that returns the most records, then find a read-only tool that
+ * takes ONE value a record carries and returns more of it. Never calls a tool that looks like it changes
+ * something. Returns the connection to store; throws in admin words when no tool lists records.
+ */
+export async function autoConnectMcpWith(cn: string, cfg: ApiConfig, secret: string | null): Promise<{ config: ApiConfig; plan: McpConnectPlan }> {
+  try {
+    const s = await openSession(cn, cfg, secret);
+    const tools = await s.listTools();
+    if (!tools.length) throw new ApiReadError('Signed in, but the server lists no tools.');
+    const leftAlone = tools.filter((t) => !safeToCall(t)).map((t) => t.name);
+    const safe = tools.filter(safeToCall);
+    const listCands = safe.filter((t) => requiredOf(t).length === 0).sort((a, b) => listScore(b) - listScore(a) || a.name.localeCompare(b.name)).slice(0, 4);
+    let chosen: { tool: McpTool; args: Record<string, unknown>; data: unknown; path: string; records: unknown[] } | null = null;
+    const tried: string[] = [];
+    for (const t of listCands) {
+      const args = defaultsOf(t);
+      try {
+        const data = toolData(await s.callTool(t.name, args), t.name);
+        const best = bestRecordList(data);
+        tried.push(`${t.name}: ${best ? `${best.records.length} records` : 'no list'}`);
+        if (best && (!chosen || best.records.length > chosen.records.length)) chosen = { tool: t, args, data, ...best };
+      } catch (err) {
+        tried.push(`${t.name}: ${adminReason(err).slice(0, 120)}`);
+      }
+      if (chosen && listScore(chosen.tool) >= 3) break;
+    }
+    if (!chosen) {
+      throw new ApiReadError(listCands.length
+        ? `None of the server's tools that need no input returned a list of records (tried ${tried.join('; ')}). Choose the tool yourself under "Choose the tool yourself".`
+        : 'Every tool on this server needs an input (for example a search text), so Nexeo cannot list the records by itself. Choose the tool yourself under "Choose the tool yourself".');
+    }
+    const idField = pickIdField(chosen.records);
+    const first = chosen.records.find(isObj) as Record<string, unknown>;
+    let read: { tool: string; arg: string; from: string } | null = null;
+    const readCands = safe
+      .filter((t) => t.name !== chosen!.tool.name && requiredOf(t).length === 1)
+      .map((t) => {
+        const arg = requiredOf(t)[0];
+        const from = Object.keys(first).find((k) => k.toLowerCase() === arg.toLowerCase())
+          ?? (/id$/i.test(arg) && 'id' in first ? 'id' : undefined);
+        return { t, arg, from };
+      })
+      .filter((c): c is { t: McpTool; arg: string; from: string } => !!c.from && first[c.from] !== null && typeof first[c.from] !== 'object')
+      .sort((a, b) => readScore(b.t) - readScore(a.t))
+      .slice(0, 2);
+    for (const c of readCands) {
+      try {
+        const entity = readEachEntity(await s.callTool(c.t.name, { [c.arg]: first[c.from] }), c.t.name, first[c.from]);
+        const added = Object.keys(entity).filter((k) => !(k in first));
+        if (added.length && JSON.stringify(entity).length > JSON.stringify(first).length) { read = { tool: c.t.name, arg: c.arg, from: c.from }; break; }
+      } catch { /* not this one */ }
+    }
+    const config: ApiConfig = {
+      ...cfg,
+      method: 'POST', path: '', query: {}, pagination: { kind: 'none' },
+      body: Object.keys(chosen.args).length ? chosen.args : null,
+      mcpTool: chosen.tool.name,
+      recordsPath: chosen.path,
+      idField,
+      declaredTotalPath: totalPathNear(chosen.data, chosen.path, chosen.records.length),
+      mcpReadTool: read?.tool ?? null,
+      mcpReadArg: read?.arg ?? null,
+      mcpReadFrom: read?.from ?? null,
+    };
+    return {
+      config,
+      plan: { listTool: chosen.tool.name, records: chosen.records.length, recordsPath: chosen.path, idField, readTool: read?.tool ?? null, readArg: read?.arg ?? null, readFrom: read?.from ?? null, leftAlone },
+    };
+  } catch (err) {
+    const reason = adminReason(err);
+    log.warn('mcp auto-connect failed', { clientNumber: cn, host: safeHost(cfg.baseUrl), reason });
+    throw new ApiReadError(reason);
+  }
+}
+
+export async function autoConnectMcp(cn: string, ref: McpRef): Promise<{ config: ApiConfig; plan: McpConnectPlan }> {
+  let secret: string | null;
+  try { secret = await loadSecret(cn, ref); } catch (err) { throw new ApiReadError(adminReason(err)); }
+  return autoConnectMcpWith(cn, ref.apiConfig, secret);
 }
