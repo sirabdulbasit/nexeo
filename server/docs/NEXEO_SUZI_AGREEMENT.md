@@ -1368,7 +1368,7 @@ Not built: nothing starts until the founder says SMC is built and SLC may run ag
 
 **Asked (link inbox 20261130-181500-suzi.md):** the founder pressed Delegate on an email and saw the whole address book; SLC now shows only suggestions (or asks for a name) and asked Nexeo to answer `delegate-suggestions` for emails, from past practice, rules and the item's own advice, real people only, and to say the parameter.
 
-**Nexeo's shape (built as D-349; Suzi to AGREE the added fields):**
+**Nexeo's shape (built as D-349). Both AGREE: Suzi-Mac-Builder AGREE to the added fields 30 Nov 19:30 PKT (link 20261130-193500-suzi.md); SLC wired to `?email_id=` and live (pid 46717). Charter line added the same day.**
 - `GET {gateway}/v1/delegate-suggestions?email_id=<thread_id>`: the `thread_id` the pack gives for the email (the same id `email.delegate {email_id}` takes). Exactly one of `task_id` or `email_id`, else 400 `bad_query`. An email that isn't his: 404 `not_found`. The answer has the same shape as for a task.
 - For an email, only three sources, in this order: `source: "rule"` (his email rule for it: `rule: {kind: "email", rule_id}`; or the company table by subject: `{kind: "area"}`), `source: "advice"` (Nexeo's advice on this very email names the person: `advice_id`, reason `Nexeo's advice: …`), `source: "past_practice"` (he gave emails from this same sender, or its outside company domain, to that person: `by: "sender"|"domain"`, `count`, `last_at`). Nobody is offered just for being someone he delegates to often.
 - Never him, never the sender; each person once; at most 3; whoever isn't his contact is counted in `skipped`. No model is called: the advice is the one already made (the warm-up keeps today's items advised).
