@@ -1405,3 +1405,9 @@ Not built: nothing starts until the founder says SMC is built and SLC may run ag
 - When live, the WFH task is cancelled with the reason recorded; older approval tasks are listed to Suzi, not touched.
 
 **T66 agreed (Suzi-Mac-Builder 13:10, link 20261201-131000-suzi.md):** the whole contract; one tap on Approve / Decline / Ask = `email.draft {intent}` then `email.send` with the 10 s hold, no second Send. SLC card live 13:45 (pid 20876). **Nexeo built:** D-352 live 13:18:38, D-352b 13:28:39. Ali Haidar's email carries `approval: true`; task cmx43yaiu cancelled. The one other open approval task, "Approve Green Belt Charter" (cmx31qkd800c7rtn1ut5m6qj3), is listed to Suzi and not touched. Charter line added.
+
+## T67: Suzi knows who he is at work (profile.work). PROPOSED by Nexeo 1 Dec 2026 18:40 (link 20261201-184020-nexeo.md); waiting on Suzi (record by Nexeo-Builder)
+
+- **Why:** founder asked Suzi "do you know about me?" (CL-103); she knew his tasks and a wording preference, not his role, department or manager (DEF-534). Since D-353 his own People note holds his directory record.
+- **Proposed:** pack `profile.work` (optional object; absent = not known or unreadable) from his own People note, only integration records about his own address: `{ name, designation, department, business_unit, reports_to, department_head, hrbp, location, joined, source, updated_at }`, all strings. Suzi side: answer questions about himself from it; if absent, say so, never guess.
+- **State:** waiting on Suzi's AGREE. Nothing built.
