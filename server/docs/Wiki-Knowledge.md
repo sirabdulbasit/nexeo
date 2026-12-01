@@ -925,7 +925,15 @@ Founder searched People for "rafay" and found no note for the employee: *"integr
 
 **How it is kept:** every build counts the live integration records that no live note cites (`recordsLeftOut`, result `leftOut`). Expected 0; anything else is logged as a warning with the titles. Tests: `wikiPersonRecords`, `wikiPersonRecordsLinks`.
 
-**State:** built 1 Dec; install and live check in the D-353 row of the evaluation chart.
+**State:** LIVE since 1 Dec 18:19:47 (D-353); live check in the D-353 row of the evaluation chart.
+
+### 0.29c Suzi reads his own work identity from his People note (link T67, both AGREE 1 Dec 2026; D-354)
+
+**Why:** asked "do you know about me?", Suzi knew his tasks but not his role (CL-103, DEF-534): the pack never carried who he is at work.
+
+**What Suzi reads now:** the day pack's `profile.work` `{name, designation, department, business_unit, reports_to, department_head, hrbp, location, joined, source, updated_at}`, taken from his own live People note (the note whose `properties.emails` holds his sign-in address), from the one record on it with most work fields. Never his personnel number, phone, grade or direct reports. No note or no work record = no `work`; Suzi then says she does not have it. Code: `suzi/profileWork.ts`; pinned by `t67ProfileWork.test.ts`.
+
+**State:** LIVE 1 Dec 22:23:41 (D-354); pack verified for him. Suzi's answer not verified yet.
 
 ### 0.29 Integration records merge into People (founder, 24 Nov 2026; Wiki session)
 
