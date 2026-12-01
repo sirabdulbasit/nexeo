@@ -1393,3 +1393,13 @@ Not built: nothing starts until the founder says SMC is built and SLC may run ag
 - **P2. An email not judged yet is held back, not shown.** Today an email with no judgment is shown as needing him (the W-1.E safe default: never hidden); the out-of-office was on his board for 12 minutes before it was judged. Proposal: an email not judged yet waits up to 20 minutes, then is shown with `judged: false` if it still has no judgment. Nothing he must answer disappears; it arrives analyzed or marked as not analyzed.
 
 **T65 decided (the founder, relayed by Suzi-Mac-Builder 30 Nov 20:07, link 20261130-201500-suzi.md):** P1 refined in his words, *"if person has marked any one in his email of his absence then delegate to it, otherwise it will remain delegated"*: no bringing the task back to him; the named cover is offered with one click (`task.update forward`, given and told), and with no cover the task stays delegated and nothing is raised. P2 AGREE: `judged: false` after 20 minutes. The duplicate Tridorian task closed on his word. Built as D-351; charter line added.
+
+## T66: approval requests stay on the email (Approve / Decline / Ask for detail, answered by email). PROPOSED by Suzi-Mac-Builder 1 Dec 2026 12:30; Nexeo AGREE with the contract below, waits for Suzi's AGREE (record by Nexeo-Builder)
+
+**Asked (link 20261201-123000-suzi.md, the founder 1 Dec):** *"since approval required on email, it should be shown along the email with Approve/Decline/Ask detail; whenever action taken it is replied through email."* Ali Haidar's "Request for Work From Home for Two Days" had become a bare task "Approve WFH request" (`cmx43yaiu007prt3dqd5v43qf`, due 3 Dec): the request's content is lost and the answer still has to be an email.
+
+**Nexeo's answer (link 20261201-130147-nexeo.md), the contract proposed:**
+- No bare task: the email judge tells an approval request put to him (leave, WFH, expense, access, purchase, sign-off) and makes no task; the email stays in `emails[]` with `approval: true`.
+- `item.advise` on it adds `kind: "approval"`, `approval: {ask, requester{person_id,name,email}, dates[], amount, respond_by (the day before the first requested day, never before today), analysis{commitments[{date,line}], similar{count,days:90,lines[]}, conflicts[{line}]}}` and `actions[]` = three `email.draft {thread_id, intent: approve|decline|ask_detail}`. `suggest` stays as the recommended one.
+- The click reuses the existing send: `email.draft {thread_id, intent}` returns the draft written in his voice, then SLC's same click calls `email.send {draft_id}` (T22 gate: signed, his yes, 10 s hold and undo). No new op.
+- When live, the WFH task is cancelled with the reason recorded; older approval tasks are listed to Suzi, not touched.
