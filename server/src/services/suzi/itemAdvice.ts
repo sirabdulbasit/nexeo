@@ -160,6 +160,17 @@ export async function keptAdvice(clientNumber: string, userId: number, kind: Ite
   return v && v.state.endsWith(`|${ADVICE_VERSION}`) && now.getTime() - Date.parse(v.advice.made_at) < CACHE_MS ? v.advice : null;
 }
 
+/**
+ * Who wrote the last received message, with an address when there is one: a thread's message may carry only the name
+ * ("Ali Haidar"), when the email's own From line ("Ali Haidar <ali@…>") has it. Never one of his own addresses.
+ */
+export function senderOf(messageFrom: unknown, threadFrom: unknown, mine: Set<string>): string {
+  const m = String(messageFrom ?? '');
+  if (addrsIn(m).some((e) => !mine.has(e))) return m;
+  const t = String(threadFrom ?? '');
+  return addrsIn(t).some((e) => !mine.has(e)) ? t : m;
+}
+
 export async function gather(clientNumber: string, userId: number, kind: ItemKind, id: string): Promise<Gathered | null> {
   const missing: string[] = [];
   let item = ''; let state = ''; let threadId: string | null = null; let subject = '';
@@ -216,7 +227,7 @@ export async function gather(clientNumber: string, userId: number, kind: ItemKin
       const shown = msgs.slice(-6).map((m) => `--- ${m.direction === 'out' ? 'SENT by him' : 'RECEIVED'} ${String(m.date ?? '').slice(0, 16)} | From: ${m.from ?? ''} | To: ${m.to ?? ''}${m.cc ? ` | Cc: ${m.cc}` : ''}\n${String(m.text ?? '').slice(0, 1800)}`);
       // D-335 (founder 27 Nov 12:47, through Suzi): whether he is addressed or only in copy decides "No action".
       const lastIn = [...msgs].reverse().find((m) => m.direction !== 'out');
-      if (kind === 'email' && lastIn) lastSender = { from: String(lastIn.from ?? ''), text: `${t.subject ?? ''}\n${String(lastIn.text ?? '').slice(0, 3000)}` };
+      if (kind === 'email' && lastIn) lastSender = { from: senderOf(lastIn.from, t.from, mine), text: `${t.subject ?? ''}\n${String(lastIn.text ?? '').slice(0, 3000)}` };
       const inTo = lastIn ? addrsIn(lastIn.to).some((e) => mine.has(e)) : false;
       const inCc = lastIn ? addrsIn(lastIn.cc).some((e) => mine.has(e)) : false;
       const placed = !lastIn ? '' : inTo ? ' The last received message is addressed to him (To).' : inCc ? ' In the last received message he is only in copy (Cc).' : ' In the last received message he is in neither To nor Cc (a group or list address).';
@@ -296,11 +307,20 @@ export async function gather(clientNumber: string, userId: number, kind: ItemKin
   let approval: Gathered['approval'];
   if (kind === 'email' && threadId && lastSender) {
     const ap = await import('./approvals');
-    const reqEmail = addrsIn(lastSender.from)[0] ?? '';
+    // The thread's messages may name the sender without an address (D-352 live check): the email's own sender then.
+    let reqEmail = addrsIn(lastSender.from)[0] ?? '';
+    if (!reqEmail) {
+      const { latestMail } = await import('./suziEmail');
+      reqEmail = addrsIn((await latestMail(clientNumber, userId, threadId).catch(() => null))?.senderEmail)[0] ?? '';
+    }
     const marked = await ap.isMarkedApproval(clientNumber, userId, threadId).catch(() => false);
     if (reqEmail && !mine.has(reqEmail) && (marked || ap.MAY_BE_APPROVAL.test(lastSender.text))) {
-      const p = people.find((x) => x.email === reqEmail && !x.heads && !x.cover);
-      const name = p?.name ?? (lastSender.from.replace(/<[^>]*>/g, '').replace(/"/g, '').trim() || reqEmail);
+      const p = people.find((x) => x.email === reqEmail && !x.heads && !x.cover) ?? (await prisma.$queryRawUnsafe<Array<{ id: string; name: string }>>(
+        `SELECT p.id, p.display_name AS name FROM person_facets f JOIN persons p ON p.id = f.person_id
+          WHERE p.client_number = $1 AND p.user_id = $2 AND f.facet_type = 'email' AND lower(f.facet_value) = $3 AND COALESCE(p.display_name, '') <> ''
+          ORDER BY f.verified DESC LIMIT 1`, clientNumber, userId, reqEmail,
+      ).catch(() => []))[0] ?? null;
+      const name = (p ? displayName(p.name) : '') || (lastSender.from.replace(/<[^>]*>/g, '').replace(/"/g, '').trim() || reqEmail);
       approval = { marked, requester: { person_id: p?.id ?? null, name, email: reqEmail }, facts: await ap.approvalFacts(clientNumber, userId, reqEmail, threadId) };
       state = `${state}|approval`;
     }

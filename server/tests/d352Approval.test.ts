@@ -14,7 +14,7 @@ import { describe, it, expect, vi } from 'vitest';
 const db = vi.hoisted(() => ({ rows: [] as any[] }));
 vi.mock('../src/db/prisma', () => ({ default: { $queryRawUnsafe: async () => db.rows } }));
 import { respondBy, approvalOf, APPROVAL_KEY } from '../src/services/suzi/approvals';
-import { parseItemAdvice, advisePrompt, approvalCard, APPROVAL_INTENTS, type Gathered } from '../src/services/suzi/itemAdvice';
+import { parseItemAdvice, advisePrompt, approvalCard, senderOf, APPROVAL_INTENTS, type Gathered } from '../src/services/suzi/itemAdvice';
 import { REPLY_INTENTS, runEmailOp } from '../src/services/suzi/suziEmail';
 import { toPackEmail } from '../src/services/suzi/dayPack';
 
@@ -62,6 +62,13 @@ describe('D-352 approval requests stay on the email', () => {
     expect(a.actions).toBeUndefined();
     expect(a.approval).toBeUndefined();
     expect(parseItemAdvice(answer(null), G(), advisePrompt(G()).refs)!.kind).toBeUndefined();
+  });
+
+  it('REQUESTER: a message that names the sender without an address takes the email\'s own From line (live, 1 Dec)', () => {
+    const mine = new Set(['basit@x.com']);
+    expect(senderOf('Ali Haidar', 'Ali Haidar <ali@x.com>', mine)).toBe('Ali Haidar <ali@x.com>');
+    expect(senderOf('Ali Haidar <ali@x.com>', 'Someone <s@x.com>', mine)).toBe('Ali Haidar <ali@x.com>');
+    expect(senderOf('Ali Haidar', 'Basit <basit@x.com>', mine)).toBe('Ali Haidar');
   });
 
   it('PACK: the approval mark gives approval: true, and nothing otherwise', () => {
