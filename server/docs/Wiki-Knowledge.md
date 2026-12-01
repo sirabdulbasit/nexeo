@@ -906,10 +906,26 @@ Founder searched People for "rafay" and found no note for the employee: *"integr
 
 - **Rule:** every integration record that names someone and carries an email gets a People note. If a note already holds that exact address, the record merges into it (§0.29). Otherwise a new note is created, titled by the record's name. The match is never made on a name (§0.13.2).
 - **The note:** address, phone, `## From <integration>` with the allowed facts (sensitive fields left out), `knownFrom: ['integration']`, and a citation of the record source. If another note already has the same name, the title gets the address added: `Name (email)`.
-- **Skipped:** the user's own address, role and no-reply addresses, and records without a name or without an email (those stay sources only). A record carrying two addresses gives one note.
+- **Skipped:** role and no-reply addresses and records without a name. ~~The user's own address and records without an email~~ are no longer skipped since 1 Dec (§0.29b). A record carrying two addresses gives one note.
 - **Code:** `wikiBuilder.ts` `recordOnlyPeople`, `recordName`. Record names link to these notes in the same build, so a repeat build writes 0. Tests: `tests/wikiPersonRecords.test.ts` (13).
 - **State: LIVE, D-320w (25 Nov, about 16:00 PKT).** As first deployed it created no notes: `recordName` read only the text after "Integration · ", and since D-313 sources are titled by the name alone. Fixed in `46c9f0fe` (`tests/wikiRecordName.test.ts`, on the real title shape). After the fix, his rebuild created 888 notes, his People count is 1,291, and "Rafay" finds four directory people. A second build wrote 0.
 - **Lesson:** a test's data must have the shape the store holds today. Here the fixtures still carried the old prefixed titles.
+
+### 0.29b Nothing from an integration is left out of the notes (founder 1 Dec 2026; D-353)
+
+**His words:** *"there is no record of "Basit" comes from Employee directory integration?"*, *"why missed from wiki? as we agree nothing should be missed from wiki?"*, *"how you make sure this next time?"*
+
+**What was wrong:** §0.29a gave every directory person a note but kept three exclusions that dropped real people. On 1 Dec, 6 live directory rows were cited by no note: his own row, a row whose email field held two addresses joined by `;`, two rows with no email, and two employees who had landed minutes before the next build.
+
+**The rule now:**
+- His own directory record gets his People note, built from the record (his own mail still never makes him a contact).
+- A field with several addresses (`a@x.com;b@y.com`) files the row under each of them.
+- A row with no address, in an integration whose other rows are people, gets a People note identified by its own source (`record:<sourceId>`), never matched on a name. A name already taken gets the integration's name added.
+- Only a row the wizard set as `none` stays a source only, by his choice.
+
+**How it is kept:** every build counts the live integration records that no live note cites (`recordsLeftOut`, result `leftOut`). Expected 0; anything else is logged as a warning with the titles. Tests: `wikiPersonRecords`, `wikiPersonRecordsLinks`.
+
+**State:** built 1 Dec; install and live check in the D-353 row of the evaluation chart.
 
 ### 0.29 Integration records merge into People (founder, 24 Nov 2026; Wiki session)
 

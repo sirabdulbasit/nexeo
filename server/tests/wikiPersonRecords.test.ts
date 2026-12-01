@@ -120,11 +120,38 @@ describe('a directory person he never dealt with still gets a People note (found
   });
 });
 
-describe('record-only people skip the user and role addresses', () => {
-  it('no note for the user himself or a no-reply address', () => {
-    const m = new Map([['basit@tmcltd.com', [record({ name: 'Basit Ahmed', email: 'basit@tmcltd.com' }, 'Basit Ahmed')]], ['noreply@tmcltd.com', [record({ name: 'HR Bot', email: 'noreply@tmcltd.com' }, 'HR Bot')]]]);
-    const titles = buildNotes(items, ctxWith(m)).map((n) => n.title);
-    expect(titles).not.toContain('Basit Ahmed');
-    expect(titles).not.toContain('HR Bot');
+describe('record-only people: the user himself is in the Wiki, role addresses are not people', () => {
+  // Founder 1 Dec 2026: "there is no record of Basit comes from Employee directory integration? ... as we agree
+  // nothing should be missed from wiki". His own directory row landed and no note cited it.
+  it('the user\'s own directory record gets his People note; a no-reply address still does not', () => {
+    const own = { ...record({ name: 'Basit Ahmed', email: 'basit@tmcltd.com', designation: 'Lead' }, 'Basit Ahmed'), sourceId: 'src_own' };
+    const m = new Map([['basit@tmcltd.com', [own]], ['noreply@tmcltd.com', [record({ name: 'HR Bot', email: 'noreply@tmcltd.com' }, 'HR Bot')]]]);
+    const notes = buildNotes(items, ctxWith(m));
+    const me = person(notes, 'basit@tmcltd.com');
+    expect(me.title).toBe('Basit Ahmed');
+    expect(me.sourceIds).toEqual(['src_own']);
+    expect(me.body).toContain('- **designation:** Lead');
+    expect(notes.map((n) => n.title)).not.toContain('HR Bot');
+    // his own mail still never makes him a contact: one note for his address, built from the record
+    expect(notes.filter((n) => (n.ids ?? []).includes('email:basit@tmcltd.com'))).toHaveLength(1);
+  });
+});
+
+describe('a person row with no address is never dropped (1 Dec, two directory rows with the email left empty)', () => {
+  const noMail = { ...record({ designation: 'Consultant', phone: '920000000001', reportsTo: 'Test Manager' }, 'Test Person'), title: 'Test Person', sourceId: 'src_nomail' };
+  it('gets a People note by its source, citing it, with its facts', () => {
+    const notes = buildNotes(items, { ...ctxWith(new Map()), unaddressed: [noMail] });
+    const p = notes.find((n) => (n.ids ?? []).includes('record:src_nomail'))!;
+    expect(p.type).toBe('person');
+    expect(p.title).toBe('Test Person');
+    expect(p.sourceIds).toEqual(['src_nomail']);
+    expect(p.body).toContain('- **designation:** Consultant');
+    expect(p.properties!.phone).toBe('920000000001');
+  });
+  it('a taken name gets the integration added; the same input builds the same notes', () => {
+    const twin = { ...noMail, title: 'Sara', sourceId: 'src_sara' };
+    const notes = buildNotes(items, { ...ctxWith(new Map()), unaddressed: [twin] });
+    expect(notes.find((n) => (n.ids ?? []).includes('record:src_sara'))!.title).toBe('Sara (TMC Employee Directory)');
+    expect(buildNotes(items, { ...ctxWith(new Map()), unaddressed: [noMail] })).toEqual(buildNotes(items, { ...ctxWith(new Map()), unaddressed: [noMail] }));
   });
 });

@@ -61,6 +61,11 @@ export interface BuildContext {
   linkable?: Map<string, string>;
   /** Integration rows set as companies in the wizard, by web domain (§0.32). */
   companyRecords?: Map<string, PersonRecord[]>;
+  /**
+   * Person rows that carry no address (1 Dec, "nothing should be missed from wiki"): a row of a person
+   * directory with the email left empty. Each gets a People note by its own source, never by a name.
+   */
+  unaddressed?: PersonRecord[];
 }
 
 /** One integration row about a person, as landed in the Wiki's sources: which integration, its name, its fields. */
@@ -80,7 +85,7 @@ export type RecordEntity = typeof RECORD_ENTITIES[number];
 export function entityOf(details: any, fields: Record<string, string>): RecordEntity {
   const e = details?.entity;
   if (typeof e === 'string' && (RECORD_ENTITIES as readonly string[]).includes(e)) return e as RecordEntity;
-  return Object.values(fields).some((v) => EMAIL_VALUE.test(v.trim())) ? 'person' : 'none';
+  return Object.values(fields).some((v) => emailsIn(v).length > 0) ? 'person' : 'none';
 }
 
 /** A web domain a company row names: a website or domain field, else its email's domain. Lower case, no www. */
@@ -90,7 +95,7 @@ export function recordDomain(fields: Record<string, string>): string | null {
     const host = v.trim().toLowerCase().replace(/^[a-z]+:\/\//, '').split(/[\/?#:]/)[0].replace(/^www\./, '');
     if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)) return host;
   }
-  const email = Object.values(fields).map((v) => v.trim().toLowerCase()).find((v) => EMAIL_VALUE.test(v));
+  const email = Object.values(fields).flatMap(emailsIn)[0];
   const d = email ? email.split('@')[1] : null;
   return d && !GENERIC_DOMAINS.has(d) ? d : null;
 }
@@ -98,6 +103,11 @@ export function recordDomain(fields: Record<string, string>): string | null {
 /** Fields not repeated on the person note: the address it was matched by, and links that only work inside the source. */
 const RECORD_FIELDS_LEFT_OUT = /^(e-?mail|email_?address|profile_?picture|photo|avatar|image)$/i;
 const EMAIL_VALUE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** The addresses a field value holds: one, or several joined by ';', ',' or spaces (found live 1 Dec: "a@x.com;b@y.com"). */
+export function emailsIn(v: string): string[] {
+  return String(v ?? '').split(/[;,\s]+/).map((x) => x.trim().toLowerCase()).filter((x) => EMAIL_VALUE.test(x));
+}
 
 /** The records that carry one of these addresses, each once, in a stable order. */
 export function recordsFor(emails: string[], records?: Map<string, PersonRecord[]>): PersonRecord[] {
@@ -139,6 +149,26 @@ export function recordOnlyPeople(knownEmails: Iterable<string>, records: Map<str
     const title = taken.has(titleKey(name)) ? `${name} (${email})` : name;
     taken.add(titleKey(title));
     out.push({ email, title, records: recs });
+  }
+  return out;
+}
+
+/**
+ * Person rows with no address (1 Dec 2026, "nothing should be missed from wiki"): one note per row that names
+ * someone and is a landed source. A name already taken gets the integration's name added, then the row's source.
+ */
+export function unaddressedPeople(rows: PersonRecord[] | undefined, usedTitles: Set<string>, alsoTaken: Set<string> = new Set()):
+    Array<{ title: string; record: PersonRecord }> {
+  const taken = new Set([...usedTitles, ...alsoTaken]);
+  const out: Array<{ title: string; record: PersonRecord }> = [];
+  for (const r of [...(rows ?? [])].sort((a, b) => String(a.sourceId).localeCompare(String(b.sourceId)))) {
+    if (!r.sourceId) continue;
+    const name = recordName(r);
+    if (!name) continue;
+    let title = taken.has(titleKey(name)) ? `${name} (${r.integration})` : name;
+    if (taken.has(titleKey(title))) title = `${name} (${r.sourceId})`;
+    taken.add(titleKey(title));
+    out.push({ title, record: r });
   }
   return out;
 }
@@ -689,7 +719,9 @@ export function buildNotes(items: StoredItem[], ctx: BuildContext): BuiltNote[] 
   // note of their own, by the record's address (§0.29): a record that names someone and carries an email IS a
   // person. Other records (no address, or no name) stay sources only.
   const usedTitles = new Set([...notes.map((n) => titleKey(n.title)), ...people.map((p) => titleKey(p.title))]);
-  const recordPeople = recordOnlyPeople([...people.flatMap((p) => [...p.emails.keys()]), ...(ctx.userEmail ? [ctx.userEmail] : [])], ctx.records, usedTitles);
+  // The user's own directory record gets his People note too (1 Dec: "nothing should be missed from wiki");
+  // his own mail never makes him a contact, so the record is the only thing that builds it.
+  const recordPeople = recordOnlyPeople(people.flatMap((p) => [...p.emails.keys()]), ctx.records, usedTitles);
   const linkable = new Map(ctx.linkable ?? []);
   for (const rp of recordPeople) for (const r of rp.records) if (r.title) linkable.set(r.title.toLowerCase(), rp.title);
   for (const rp of recordPeople) linkable.set(rp.title.toLowerCase(), rp.title);
@@ -713,6 +745,28 @@ export function buildNotes(items: StoredItem[], ctx: BuildContext): BuiltNote[] 
       },
       ids: [`email:${rp.email}`],
       sourceIds: rp.records.map((r) => r.sourceId).filter((x): x is string => Boolean(x)),
+    });
+  }
+  // A person row with no address (1 Dec): its own note, identified by the row's source, never matched on a name.
+  for (const n of unaddressedPeople(ctx.unaddressed, usedTitles, new Set(recordPeople.map((rp) => titleKey(rp.title))))) {
+    const r = n.record;
+    const recordPhone = Object.entries(r.fields).find(([k]) => /phone|mobile/i.test(k))?.[1] ?? null;
+    const lines: string[] = [];
+    if (recordPhone) lines.push(`**Phone:** ${recordPhone}`);
+    lines.push(`**Email:** not given by ${r.integration}`);
+    lines.push('', `## From ${r.integration}`);
+    for (const [k, v] of recordFacts(r)) lines.push(`- **${k}:** ${factValue(v, linkable)}`);
+    notes.push({
+      type: 'person',
+      title: n.title,
+      body: lines.join('\n'),
+      properties: {
+        emails: [], phone: recordPhone, company: null, firstSeen: null, lastSeen: null,
+        emailThreads: 0, meetings: 0, chatMessages: 0, knownFrom: ['integration'],
+        records: [{ integration: r.integration, title: r.title, ...Object.fromEntries(recordFacts(r)) }],
+      },
+      ids: [`record:${r.sourceId}`],
+      sourceIds: [r.sourceId!],
     });
   }
 
@@ -882,8 +936,8 @@ async function loadContext(clientNumber: string, userId: number): Promise<BuildC
   }
   const { loadCompanyNames } = await import('./wikiCompanyNames');
   const companyNames = await loadCompanyNames(clientNumber, userId).catch(() => new Map<string, string>());
-  const { records, linkable, companyRecords } = await loadPersonRecords(clientNumber, userId);
-  return { userName: user?.name ?? null, userEmail: user?.email ?? null, knownNames, knownPhones, confirmedSame, companyNames, records, linkable, companyRecords };
+  const { records, linkable, companyRecords, unaddressed } = await loadPersonRecords(clientNumber, userId);
+  return { userName: user?.name ?? null, userEmail: user?.email ?? null, knownNames, knownPhones, confirmedSame, companyNames, records, linkable, companyRecords, unaddressed };
 }
 
 /**
@@ -891,7 +945,7 @@ async function loadContext(clientNumber: string, userId: number): Promise<BuildC
  * carries an email address, by that address. Any integration set up in the wizard qualifies: the match is the
  * exact address, never a name (§0.13.2). Also the names a fact may link to.
  */
-export async function loadPersonRecords(clientNumber: string, userId?: number): Promise<{ records: Map<string, PersonRecord[]>; linkable: Map<string, string>; companyRecords: Map<string, PersonRecord[]> }> {
+export async function loadPersonRecords(clientNumber: string, userId?: number): Promise<{ records: Map<string, PersonRecord[]>; linkable: Map<string, string>; companyRecords: Map<string, PersonRecord[]>; unaddressed: PersonRecord[] }> {
   const rows: Array<{ id: string; title: string | null; details: any }> = await (prisma as any).$queryRawUnsafe(
     `SELECT id, title, details FROM wiki_sources
       WHERE client_number = $1 AND kind = 'record' AND details->>'store' = 'integration'
@@ -899,6 +953,9 @@ export async function loadPersonRecords(clientNumber: string, userId?: number): 
   const records = new Map<string, PersonRecord[]>();
   const companyRecords = new Map<string, PersonRecord[]>();
   const linkable = new Map<string, string>();
+  const unaddressed: PersonRecord[] = [];
+  const maybePeople: PersonRecord[] = [];
+  const personIntegrations = new Set<string>();
   for (const row of rows) {
     const d = row.details ?? {};
     if (!d.fields || typeof d.fields !== 'object') continue;
@@ -912,10 +969,16 @@ export async function loadPersonRecords(clientNumber: string, userId?: number): 
       if (dom) companyRecords.set(dom, [...(companyRecords.get(dom) ?? []), rec]);
       continue;
     }
+    if (entity === 'none' && !d.entity) { maybePeople.push(rec); continue; }
     if (entity !== 'person') continue; // other kinds are built by wikiIntegrationNotes
-    const emails = [...new Set(Object.values(fields).map((v) => v.trim().toLowerCase()).filter((v) => EMAIL_VALUE.test(v)))];
+    personIntegrations.add(rec.integration);
+    const emails = [...new Set(Object.values(fields).flatMap(emailsIn))];
     for (const e of emails) records.set(e, [...(records.get(e) ?? []), rec]);
+    if (!emails.length) unaddressed.push(rec);
   }
+  // A row with no wizard kind and no address, in an integration whose other rows are people, is a person whose
+  // address was left empty (found live 1 Dec: two directory employees). It is never dropped.
+  for (const rec of maybePeople) if (personIntegrations.has(rec.integration)) unaddressed.push(rec);
   // A value becomes a link only to a note that exists: a link that cannot resolve would keep the note
   // "unfinished" and rewrite it on every build (found live 25 Nov: 50 notes rewritten each run).
   if (userId !== undefined) {
@@ -934,7 +997,7 @@ export async function loadPersonRecords(clientNumber: string, userId?: number): 
       if (t) for (const r of recs) if (r.title) linkable.set(r.title.toLowerCase(), t);
     }
   }
-  return { records, linkable, companyRecords };
+  return { records, linkable, companyRecords, unaddressed };
 }
 
 export interface RebuildResult {
@@ -961,6 +1024,8 @@ export interface RebuildResult {
   learned?: { rows: number; written: number; retired: number } | { error: string } | null;
   conversations?: { notes: number; written: number; retired: number } | { error: string } | null;
   integrations?: { rows: number; notes: number; written: number; unchanged: number; retired: number; external?: true } | { error: string } | null;
+  /** Live integration records no live note cites after this build (should be 0; §0.29b). */
+  leftOut?: { count: number; titles: string[] } | { error: string } | null;
   upkeep?: { archived: number; staled: number; freshened: number; restored: number } | { skipped: 'done today' } | { error: string } | null;
   /** A Client Owned Data user: only what was learned from him is built; nothing else is read or written. */
   external?: true;
@@ -1117,7 +1182,32 @@ export async function rebuildWikiForUser(
       return { archived: u.archived, staled: u.staled, freshened: u.freshened, restored: u.restored };
     });
   }
-  return { items: items.length, notes, written, created, unchanged, retired, renamed, merged, byType, rules, meaning, companies, documents, upkeep, learned, conversations, integrations };
+  // Nothing is missed from the Wiki (1 Dec): every live integration record is in a note after the build.
+  const leftOut: RebuildResult['leftOut'] = opts.dryRun ? null : await step(async () => {
+    const l = await recordsLeftOut(clientNumber, userId);
+    if (l.count > 0) {
+      const { default: createLogger } = await import('../../utils/logger');
+      createLogger('wikiBuilder').warn('wiki: integration records in no note', { userId, count: l.count, titles: l.titles.slice(0, 10) });
+    }
+    return l;
+  });
+  return { items: items.length, notes, written, created, unchanged, retired, renamed, merged, byType, rules, meaning, companies, documents, upkeep, learned, conversations, integrations, leftOut };
+}
+
+/**
+ * The live integration records of the client that no live note of this user cites (§0.29b, founder 1 Dec:
+ * "nothing should be missed from wiki"). Rows the wizard set as 'none' are sources only by his choice and
+ * are not counted. Expected 0 after every build; anything else is logged with the hourly build.
+ */
+export async function recordsLeftOut(clientNumber: string, userId: number): Promise<{ count: number; titles: string[] }> {
+  const rows: Array<{ title: string | null }> = await (prisma as any).$queryRawUnsafe(
+    `SELECT s.title FROM wiki_sources s
+      WHERE s.client_number = $1 AND s.kind = 'record' AND s.details->>'store' = 'integration'
+        AND COALESCE(s.details->>'stale', 'false') <> 'true' AND COALESCE(s.details->>'entity', '') <> 'none'
+        AND NOT EXISTS (SELECT 1 FROM wiki_note_sources ns JOIN wiki_pages p ON p.id = ns.note_id
+                         WHERE ns.source_id = s.id AND p.user_id = $2 AND p.status NOT IN ('superseded', 'deleted'))
+      ORDER BY s.title`, clientNumber, userId);
+  return { count: rows.length, titles: rows.map((r) => String(r.title ?? '')) };
 }
 
 /** Company names read by the model per user per build, at most. */
@@ -1150,6 +1240,7 @@ export async function rebuildWikiForAllUsers(): Promise<Array<{ userId: number; 
     companies: r.result?.companies ?? null,
     documents: r.result?.documents ?? null,
     upkeep: r.result?.upkeep ?? null,
+    leftOut: r.result?.leftOut ?? null,
     systems: systems.get((r as any).clientNumber) ?? null,
     userId: r.userId,
     written: r.result?.written ?? 0,

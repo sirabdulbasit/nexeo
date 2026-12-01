@@ -33,4 +33,18 @@ describe('loadPersonRecords: links only to notes that exist', () => {
     expect(linkable.has('abdul rafay hussain')).toBe(false);
     expect(String(db.$queryRawUnsafe.mock.calls[0][0])).toMatch(/kind = 'record'.*store' = 'integration'.*stale/s);
   });
+
+  it('a field holding two addresses files the row under both; a directory row with no address is kept as unaddressed (1 Dec)', async () => {
+    db.$queryRawUnsafe.mockResolvedValue([
+      { id: 'n1', title: 'Two Address Person', details: { integration: 'TMC Employee Directory', fields: { email: 'first.addr@example.com;second.addr@example.com', designation: 'Consultant' } } },
+      { id: 'g1', title: 'No Address Person', details: { integration: 'TMC Employee Directory', fields: { designation: 'Consultant' } } },
+      { id: 'x1', title: 'A row of nobody', details: { integration: 'Other Sheet', fields: { amount: '12' } } },
+      { id: 'w1', title: 'Set as none', details: { integration: 'TMC Employee Directory', entity: 'none', fields: { note: 'x' } } },
+    ]);
+    db.wikiPage.findMany.mockResolvedValue([]);
+    const { records, unaddressed } = await loadPersonRecords('TMC-0001', 2);
+    expect(records.get('first.addr@example.com')?.[0].sourceId).toBe('n1');
+    expect(records.get('second.addr@example.com')?.[0].sourceId).toBe('n1');
+    expect(unaddressed.map((r) => r.sourceId)).toEqual(['g1']);   // not the other sheet's row, not the wizard's 'none'
+  });
 });
