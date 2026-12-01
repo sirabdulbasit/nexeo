@@ -249,7 +249,9 @@ export function toPackRisks(doc: { flags?: unknown; runDate?: Date | string | nu
 
 export interface PackEmail { to?: string[]; cc?: string[]; summary?: string; point?: string; task_id?: string; event_id?: string; thread_id: string; from: string; subject: string; preview: string; received_at: string; urgency: string; replied_at?: string | null; reply_checked?: boolean; by_rule?: PackByRule;
   /** T65 P2 (both AGREE 30 Nov): present and false when Nexeo has not analyzed it yet (shown after JUDGE_WAIT_MS). */
-  judged?: false }
+  judged?: false;
+  /** T66 (both AGREE 1 Dec): it asks him to approve or decline a request; item.advise gives the approval card. */
+  approval?: true }
 
 /** Mail snippets arrive HTML-escaped ("&lt;vm@tmcltd.com&gt;"); Suzi shows and speaks plain text. */
 function decodeEntities(t: string): string {
@@ -257,7 +259,7 @@ function decodeEntities(t: string): string {
 }
 
 /** One attention item as a pack email. Never a body: the preview is cut at 200 characters. */
-export function toPackEmail(i: { judged?: boolean; threadId?: string | null; feedEventId: string; fromDisplay?: string; from: string; subject: string; preview?: string; receivedAt: string; critical?: boolean; criticality?: { band?: string } | null; rationale?: string | null; suggestedAction?: string | null; suggestedDelegateeName?: string | null }, tz: string): PackEmail {
+export function toPackEmail(i: { judged?: boolean; approval?: boolean; threadId?: string | null; feedEventId: string; fromDisplay?: string; from: string; subject: string; preview?: string; receivedAt: string; critical?: boolean; criticality?: { band?: string } | null; rationale?: string | null; suggestedAction?: string | null; suggestedDelegateeName?: string | null }, tz: string): PackEmail {
   const received = new Date(i.receivedAt);
   return {
     thread_id: i.threadId ?? i.feedEventId,
@@ -268,6 +270,7 @@ export function toPackEmail(i: { judged?: boolean; threadId?: string | null; fee
     urgency: i.criticality?.band ?? (i.critical ? 'critical' : 'normal'),
     ...emailGist(i),
     ...(i.judged === false ? { judged: false as const } : {}),
+    ...(i.approval === true ? { approval: true as const } : {}),
   };
 }
 

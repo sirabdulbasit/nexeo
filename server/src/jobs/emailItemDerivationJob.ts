@@ -82,6 +82,8 @@ export interface DerivationSummary {
   /** DEF-250 — events that reconciled an existing same-thread item
    *  (fulfilled → closed/annotated, or advanced → annotated). */
   reconciled: number;
+  /** T66: approval requests kept on the email (no task), marked in the Wiki. */
+  approvalsKept?: number;
   errors: number;
   /** DEF-329 — judgements that returned null (threw, or malformed JSON).
    *  Rows legitimately stay `new` for retry, but the SWEEP RECEIPT must say
@@ -98,6 +100,8 @@ interface Judgement {
   priority?: 'critical' | 'high' | 'medium' | 'low' | null;
   dueDateISO?: string | null;
   reason?: string;
+  /** T66 (founder 1 Dec): it asks HIM to approve or decline a request. Such an email stays an email: no task. */
+  approval?: boolean;
 }
 
 /** The MODEL's call — actionability is a judgement, and judgements are the
@@ -125,7 +129,9 @@ export async function judgeEmailActionability(email: {
       // DEF-468: the anchor. DEF-470: an ask of someone else is not his.
       'DATES: resolve any date the email names against the email\'s SENT date given below ("today", "Friday", "30 November" with no year = the sent date\'s year, or the next year if that date has already passed). Never output a year before the sent date\'s year unless the email writes that year.',
       'ADDRESSING: To, Cc and the owner\'s own addresses are given. If the ask is addressed to someone else (by name, e.g. "@Nabeel please", or he is only in Cc and no ask is put to him), it is NOT actionable for him. An email FROM one of his own addresses is never actionable for him.',
-      ' "reason": string (<=100 chars, why actionable or not)}',
+      ' "reason": string (<=100 chars, why actionable or not),',
+      // T66 (founder 1 Dec): "since approval required on email, it should be shown along the email with Approve/Decline/Ask detail".
+      ' "approval": boolean (true ONLY when the message asks HIM to approve or decline a request: leave, work from home, an expense or reimbursement, a purchase, access, a sign-off. A report, an invoice to pay or a question is not an approval request)}',
     ].join('\n');
     const e: any = email;
     const user = [`From: ${email.from}`, e.to ? `To: ${e.to}` : '', e.cc ? `Cc: ${e.cc}` : '', e.ownAddresses ? `Owner's own addresses: ${e.ownAddresses}` : '',
@@ -449,6 +455,15 @@ export async function runEmailItemDerivation(): Promise<DerivationSummary> {
             data: { status: 'skipped', processedAt: new Date() } as any,
           });
           out.skippedNotActionable += 1;
+          continue;
+        }
+
+        // T66: an approval request is answered on the email (Approve / Decline / Ask for detail), never made a task.
+        if (judged.approval === true && row.sourceType === 'gmail') {
+          const { markApproval } = await import('../services/suzi/approvals');
+          await markApproval(row.clientNumber, row.userId, threadId || row.id, judged.reason ?? '', 'derive:approval');
+          await prisma.feedEvent.update({ where: { id: row.id }, data: { status: 'processed', processedAt: new Date() } as any });
+          out.approvalsKept = (out.approvalsKept ?? 0) + 1;
           continue;
         }
 

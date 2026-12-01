@@ -11,6 +11,7 @@
 import createLogger from '../../utils/logger';
 import type { SuziEmailRule } from './suziEmailRules';
 import { isAutoReplySubject } from '../triage/autoReply';
+import { approvalOf } from './approvals';
 
 const log = createLogger('wiki-emails');
 export const WIKI_EMAIL_WINDOW_DAYS = 7;
@@ -69,6 +70,8 @@ export async function loadWikiEmails(clientNumber: string, userId: number, now =
       receivedAt: (r.occurredAt instanceof Date ? r.occurredAt : new Date(r.occurredAt)).toISOString(),
       criticality: a?.urgency ? { band: a.urgency } : null, critical: a?.urgency === 'critical',
       ...(a?.class ? {} : { judged: false }),
+      // T66 (both AGREE 1 Dec): an approval request put to him, answered on the email.
+      ...(approvalOf(r.marks ?? []) ? { approval: true } : {}),
       rationale: a?.point ?? null, forYourKnowledge: a?.class === 'for_your_knowledge' ? { kind: a.reason ?? 'escalation', why: a.why ?? '' } : null,
     };
     (place === 'email' ? emails : fyi).push(item);

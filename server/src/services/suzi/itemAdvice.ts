@@ -15,6 +15,7 @@
  * the button is his click, signed where that op needs it.
  */
 import prisma from '../../db/prisma';
+import { respondBy, type ApprovalFacts } from './approvals';
 import { createHash } from 'crypto';
 import { toastSafeSnippet } from '../../db/toastSafeText';
 
@@ -23,9 +24,22 @@ export interface ItemAdvice {
   id: string; about: { kind: ItemKind; id: string };
   what: string; how: string[];
   suggest?: { op: string; args: Record<string, string>; label: string };
+  /** T66 (both AGREE 1 Dec 13:10): set only on an email that asks him to approve or decline a request. */
+  kind?: 'approval';
+  approval?: ApprovalCard;
+  /** T66: Approve / Decline / Ask for detail, each an email.draft with its intent; SLC sends it with email.send (held). */
+  actions?: Array<{ op: string; args: Record<string, string>; label: string }>;
   rests_on: string[];
   knowledge: Array<{ page_id: string; title: string; excerpt: string }>;
   missing: string[]; complete: boolean; made_at: string;
+}
+export interface ApprovalCard {
+  ask: string;
+  requester: { person_id: string | null; name: string; email: string };
+  dates: string[];
+  amount: string | null;
+  respond_by: string | null;
+  analysis: { commitments: Array<{ date: string; line: string }>; similar: { count: number; days: number; lines: string[] }; conflicts: Array<{ line: string }> };
 }
 type Result = { ok: true; item: ItemAdvice } | { ok: false; error: string; detail?: string };
 type Llm = (system: string, message: string) => Promise<string>;
@@ -67,6 +81,8 @@ export interface Gathered {
   goals: string[];
   missing: string[];
   threadId: string | null;
+  /** T66: the email may be an approval request (marked so, or its words may say so): the facts a decision rests on. */
+  approval?: { marked: boolean; requester: { person_id: string | null; name: string; email: string }; facts: ApprovalFacts };
 }
 
 async function notesFor(clientNumber: string, userId: number, emails: string[]): Promise<Array<{ page_id: string; title: string; excerpt: string; key: string }>> {
@@ -149,6 +165,8 @@ export async function gather(clientNumber: string, userId: number, kind: ItemKin
   let item = ''; let state = ''; let threadId: string | null = null; let subject = '';
   /** The person a task went to answered automatically (out of office): the reply's text, to find a cover it names. */
   let away: { text: string; at: string } | null = null;
+  /** T66: who wrote the last message received on an email, and what it says, to tell an approval request. */
+  let lastSender: { from: string; text: string } | null = null;
   let emails: string[] = [];
   const own = await prisma.user.findFirst({ where: { id: userId, clientNumber } as any, select: { email: true, integrationEmail: true } as any }).catch(() => null) as any;
   const mine = new Set([own?.email, own?.integrationEmail].filter(Boolean).map((e: string) => e.toLowerCase()));
@@ -198,6 +216,7 @@ export async function gather(clientNumber: string, userId: number, kind: ItemKin
       const shown = msgs.slice(-6).map((m) => `--- ${m.direction === 'out' ? 'SENT by him' : 'RECEIVED'} ${String(m.date ?? '').slice(0, 16)} | From: ${m.from ?? ''} | To: ${m.to ?? ''}${m.cc ? ` | Cc: ${m.cc}` : ''}\n${String(m.text ?? '').slice(0, 1800)}`);
       // D-335 (founder 27 Nov 12:47, through Suzi): whether he is addressed or only in copy decides "No action".
       const lastIn = [...msgs].reverse().find((m) => m.direction !== 'out');
+      if (kind === 'email' && lastIn) lastSender = { from: String(lastIn.from ?? ''), text: `${t.subject ?? ''}\n${String(lastIn.text ?? '').slice(0, 3000)}` };
       const inTo = lastIn ? addrsIn(lastIn.to).some((e) => mine.has(e)) : false;
       const inCc = lastIn ? addrsIn(lastIn.cc).some((e) => mine.has(e)) : false;
       const placed = !lastIn ? '' : inTo ? ' The last received message is addressed to him (To).' : inCc ? ' In the last received message he is only in copy (Cc).' : ' In the last received message he is in neither To nor Cc (a group or list address).';
@@ -273,6 +292,19 @@ export async function gather(clientNumber: string, userId: number, kind: ItemKin
         ).catch(() => [])
       : Promise.resolve([]),
   ]);
+  // T66: an approval request (marked by the email judge, or worded like one: the model decides) gets its facts.
+  let approval: Gathered['approval'];
+  if (kind === 'email' && threadId && lastSender) {
+    const ap = await import('./approvals');
+    const reqEmail = addrsIn(lastSender.from)[0] ?? '';
+    const marked = await ap.isMarkedApproval(clientNumber, userId, threadId).catch(() => false);
+    if (reqEmail && !mine.has(reqEmail) && (marked || ap.MAY_BE_APPROVAL.test(lastSender.text))) {
+      const p = people.find((x) => x.email === reqEmail && !x.heads && !x.cover);
+      const name = p?.name ?? (lastSender.from.replace(/<[^>]*>/g, '').replace(/"/g, '').trim() || reqEmail);
+      approval = { marked, requester: { person_id: p?.id ?? null, name, email: reqEmail }, facts: await ap.approvalFacts(clientNumber, userId, reqEmail, threadId) };
+      state = `${state}|approval`;
+    }
+  }
   const seen = new Set<string>();
   const notes = [...byPerson, ...bySubject.map((k) => ({ page_id: k.page_id, title: k.title, excerpt: k.excerpt.slice(0, 500) }))]
     .filter((n) => n.page_id && !OWN_NOTE.test(n.title) && !seen.has(n.page_id) && seen.add(n.page_id)).slice(0, KNOWLEDGE_MAX)
@@ -290,7 +322,7 @@ export async function gather(clientNumber: string, userId: number, kind: ItemKin
   const ruleLines = (rules ? [...rules.standing.map((s) => s.text), ...rules.action_rules.map((r) => r.text), ...rules.delegations.map((d) => `${d.area}: ${d.owner}`)] : []).filter((l) => !SIGNATURE.test(l));
   if (!rules) missing.push('His rules could not be read');
   return {
-    kind, id, state, item, people, notes, threadId,
+    kind, id, state, item, people, notes, threadId, ...(approval ? { approval } : {}),
     tasks: related.map((t) => ({ ref: `task:${t.id}`, id: t.id, line: `${String(t.title).slice(0, 140)} | ${t.status}${t.due_date ? ` | due ${t.due_date.toISOString().slice(0, 10)}` : ''}${t.who ? ` | with ${t.who}` : ''}` })),
     decisions, rules: ruleLines.slice(0, 20).map((line, n) => ({ ref: `rule:${n + 1}`, line: line.slice(0, 220) })),
     goals: goalsOf(profile), missing,
@@ -330,8 +362,55 @@ export function advisePrompt(g: Gathered): { text: string; refs: Set<string> } {
     sec('His rules, standing instructions and delegations', g.rules.map((r) => `- ${r.ref} | ${r.line}`)),
     sec('His goals', g.goals.map((x) => `- ${x}`)),
     sec('Already known to be missing', g.missing.map((m) => `- ${m}`)),
+    ...(g.approval ? [approvalSection(g.approval)] : []),
   ].join('\n\n');
   return { text, refs };
+}
+
+/**
+ * T66 (founder 1 Dec): an email that asks him to approve or decline a request is answered on the email. Shown only
+ * with such an email, so the advice on every other item is written exactly as before.
+ */
+export function approvalSection(a: NonNullable<Gathered['approval']>): string {
+  const list = (xs: string[]) => (xs.length ? xs.map((x) => `- ${x}`).join('\n') : '(nothing on record)');
+  return [
+    `APPROVAL? ${a.marked ? 'Nexeo judged this email a request for his approval.' : 'This email may ask him to approve something.'} Requester: ${a.requester.name} <${a.requester.email}>.`,
+    `${a.requester.name}'s earlier emails to him, last 90 days (date: subject):\n${list(a.facts.similar)}`,
+    `His meetings with ${a.requester.name} in the next 30 days:\n${list(a.facts.meetings)}`,
+    `Others away or asking to be, last 3 weeks (automatic replies and other approval requests):\n${list(a.facts.away)}`,
+    `Not visible: ${a.facts.missing.join('; ') || 'nothing'}.`,
+    `If, and only if, the email asks HIM to approve or decline a request (leave, work from home, an expense or reimbursement, a purchase, access, a sign-off), add to your JSON:
+"approval":{"is":true,"ask":"<max 200: what is asked, the days and any amount, as written>","dates":["YYYY-MM-DD", ...the requested days, [] if none],"amount":"<as written>"|null,"commitments":[{"date":"YYYY-MM-DD","line":"<his meeting or task with the requester on a requested day>"}],"similar":["<date: subject>" ...copied exactly, only the earlier emails above that were similar requests],"conflicts":[{"line":"<someone else away on those days, or a deadline then, from the record>"}],"recommend":"approve"|"decline"|"ask_detail"}
+and then "what" starts with "Approve: …", "Decline: …" or "Ask for detail: …" (your recommendation and its reason from the facts above), and "suggest" is null. Commitments, similar and conflicts come ONLY from the lists above and the item; never invent one. Recommend "ask_detail" when the request leaves out what the decision needs (the days, the amount, the reason, who covers). Otherwise give "approval":null and advise as usual.`,
+  ].join('\n\n');
+}
+
+const INTENT_LABEL = { approve: 'Approve', decline: 'Decline', ask_detail: 'Ask for detail' } as const;
+type Intent = keyof typeof INTENT_LABEL;
+export const APPROVAL_INTENTS = Object.keys(INTENT_LABEL) as Intent[];
+
+/** T66: the approval card from the model's answer, or null when it did not call it an approval request. */
+export function approvalCard(j: any, g: Gathered): { approval: ApprovalCard; actions: NonNullable<ItemAdvice['actions']>; suggest: NonNullable<ItemAdvice['suggest']> } | null {
+  const a = j?.approval;
+  if (!g.approval || !g.threadId || !a || a.is !== true) return null;
+  const ask = str(a.ask, 200);
+  if (ask.length < 4) return null;
+  const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+  const dates = [...new Set((Array.isArray(a.dates) ? a.dates : []).map((d: unknown) => str(d, 10)).filter(isDay))].sort().slice(0, 31) as string[];
+  // Only lines that were shown: a similar request the model made up is dropped.
+  const shown = new Set(g.approval.facts.similar);
+  const similar = (Array.isArray(a.similar) ? a.similar : []).map((x: unknown) => str(x, 200)).filter((x: string) => shown.has(x)).slice(0, 15) as string[];
+  const approval: ApprovalCard = {
+    ask, requester: g.approval.requester, dates, amount: str(a.amount, 80) || null, respond_by: respondBy(dates, today()),
+    analysis: {
+      commitments: (Array.isArray(a.commitments) ? a.commitments : []).map((c: any) => ({ date: isDay(str(c?.date, 10)) ? str(c?.date, 10) : '', line: str(c?.line, 200) })).filter((c: { line: string }) => c.line).slice(0, 10),
+      similar: { count: similar.length, days: 90, lines: similar },
+      conflicts: (Array.isArray(a.conflicts) ? a.conflicts : []).map((c: any) => ({ line: str(c?.line, 200) })).filter((c: { line: string }) => c.line).slice(0, 10),
+    },
+  };
+  const actions = APPROVAL_INTENTS.map((intent) => ({ op: 'email.draft', args: { thread_id: g.threadId as string, intent }, label: INTENT_LABEL[intent] }));
+  const rec: Intent = APPROVAL_INTENTS.includes(a.recommend) ? a.recommend : 'ask_detail';
+  return { approval, actions, suggest: actions.find((x) => x.args.intent === rec)! };
 }
 
 /** The model's answer, checked against what it was shown. Null when it gave nothing usable. */
@@ -371,13 +450,17 @@ export function parseItemAdvice(raw: string, g: Gathered, refs: Set<string>, now
     // Founder 30 Nov: a cover named in an out-of-office gets the task and is told (task.update forward), on his click.
     else if (s.action === 'give' && person?.cover) suggest = { op: 'task.update', args: { id: g.id, update: 'forward', person_id: person.id }, label: `Give to ${person.name}` };
   }
+  // T66: an approval request: the card and its three replies; the recommended one is also the single button.
+  const card = approvalCard(j, g);
+  if (card) suggest = card.suggest;
   const itemRef = g.kind === 'email' ? `email:${g.id}` : `task:${g.id}`;
   const lineOf = new Map<string, string>([...g.decisions.map((d) => [d.ref, `decision: ${d.line}`] as [string, string]), ...g.rules.map((r) => [r.ref, `rule: ${r.line}`] as [string, string])]);
   const rests_on = cited.map((r) => (r === 'item' ? itemRef : lineOf.get(r) ?? r));
   const used = new Set(cited);
   return {
     id: `item:${createHash('sha256').update(`${g.kind}|${g.id}|${g.state}|${what.toLowerCase()}`).digest('hex').slice(0, 16)}`,
-    about: { kind: g.kind, id: g.id }, what, how, ...(suggest ? { suggest } : {}), rests_on,
+    about: { kind: g.kind, id: g.id }, what, how, ...(suggest ? { suggest } : {}),
+    ...(card ? { kind: 'approval' as const, approval: card.approval, actions: card.actions } : {}), rests_on,
     knowledge: g.notes.map((n) => ({ page_id: n.page_id, title: n.title, excerpt: n.excerpt.slice(0, 300) })).sort((a, b) => Number(used.has(`note:${b.page_id}`)) - Number(used.has(`note:${a.page_id}`))),
     missing, complete: missing.length === 0, made_at: now.toISOString(),
   };
@@ -460,6 +543,11 @@ export async function itemAdvise(clientNumber: string, userId: number, a: Record
   let advice: ItemAdvice | null;
   try { advice = parseItemAdvice(await ask(ITEM_SYSTEM, text), g, refs, now); } catch { return { ok: false, error: 'rejected', detail: 'the advice could not be written just now' }; }
   if (!advice) return { ok: false, error: 'rejected', detail: 'no advice that rests on the record could be written' };
+  // T66: the advice read the whole email and called it an approval request: the Wiki knows it too (the pack shows it).
+  if (advice.kind === 'approval' && g.approval && !g.approval.marked && g.threadId && !deps.gather) {
+    const { markApproval } = await import('./approvals');
+    await markApproval(clientNumber, userId, g.threadId, advice.what, 'advice:approval');
+  }
   if (cache.size > 300) cache.delete(cache.keys().next().value as string);
   cache.set(key, { state, at: now.getTime(), advice });
   dirty.add(userKey(clientNumber, userId));

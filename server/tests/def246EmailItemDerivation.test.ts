@@ -50,6 +50,7 @@ vi.mock('../src/db/prisma', () => {
       },
       openItem: {
         create: async (args: any) => { state.itemCreates.push(args.data); return { id: 'item-1' }; },
+        findMany: async () => [], // no active item on the thread (T66 case carries a threadId)
       },
       user: {
         findFirst: async () => ({ email: 'haseeb@tmcltd.com', integrationEmail: 'haseeb@tmcltd.com' }),
@@ -67,6 +68,12 @@ vi.mock('../src/services/geminiService', () => ({
     if (state.judgeThrows) throw new Error('llm down');
     return { text: JSON.stringify(state.judgement) };
   },
+}));
+
+const marked = vi.hoisted(() => [] as Array<{ threadId: string; by: string }>);
+vi.mock('../src/services/suzi/approvals', () => ({
+  __esModule: true,
+  markApproval: async (_c: string, _u: number, threadId: string, _why: string, by: string) => { marked.push({ threadId, by }); return 1; },
 }));
 
 vi.mock('../src/services/openItems/openItemGate', () => ({
@@ -133,6 +140,19 @@ describe('DEF-246 — items derive from arriving email, with receipts', () => {
     expect(item.userId).toBe(2);
     const upd = state.eventUpdates.find((u) => u.id === 'fe-1');
     expect(upd?.data.status).toBe('processed');
+  });
+
+  it('T66 (founder 1 Dec): an approval request stays on the email: NO task, the Wiki marks it, the row is processed', async () => {
+    state.rows = [inboundRow({ sourceType: 'gmail', rawPayload: { ...inboundRow().rawPayload, threadId: 'th-wfh' } })];
+    state.judgement = { ...ACTIONABLE, approval: true };
+    marked.length = 0;
+    const { runEmailItemDerivation } = await import('../src/jobs/emailItemDerivationJob');
+    const out = await runEmailItemDerivation();
+    expect(state.itemCreates).toHaveLength(0);
+    expect(out.created).toBe(0);
+    expect(out.approvalsKept).toBe(1);
+    expect(marked).toEqual([{ threadId: 'th-wfh', by: 'derive:approval' }]);
+    expect(state.eventUpdates.find((u) => u.id === 'fe-1')?.data.status).toBe('processed');
   });
 
   it('a non-actionable email is receipted skipped, and NO item exists', async () => {

@@ -4,7 +4,8 @@
  *   GET …/email?thread_id=      the latest message of a thread, on request; nothing is stored. With replied_at and
  *                               reply_checked, asked of Gmail live (T23, suziReplied.ts)
  *   email.draft                 a reply: {text} as given (dictation, or the desktop's own AI), or written by the model
- *                               ({instruction?}). A new draft for a thread replaces the older one
+ *                               ({instruction?}, T66 {intent: approve|decline|ask_detail}). A new draft for a thread
+ *                               replaces the older one
  *   email.new, email.forward    a new email or a forward, ending in the same email.send
  *   email.update_draft          rewritten by the model
  *   email.send                  saved to the user's Gmail Drafts (R2, E6). Really sent only on a send signed by the
@@ -121,6 +122,16 @@ const replyTask = async (userId: number, mail: Mail, instruction: string) => {
   return `The email being answered:\nFrom: ${r.email.from}\nSubject: ${r.email.subject}\n"""\n${String(r.email.body ?? '').slice(0, MAX_BODY)}\n"""\n\n${instruction ? `What the user wants said: ${instruction}` : 'Write a suitable reply.'}`;
 };
 
+/**
+ * T66 (founder 1 Dec, both AGREE 13:10): the three answers to an approval request. The reply is written in his voice
+ * from the email itself; nothing is promised that the email did not ask, and no reason is invented.
+ */
+export const REPLY_INTENTS: Record<string, string> = {
+  approve: 'Approve the request exactly as asked (the same days, amount or access the email asks for). Short and warm. Add no condition the user did not give.',
+  decline: 'Decline the request politely and briefly. The user gave no reason, so give none and never invent one; offer to talk about it.',
+  ask_detail: 'Do not approve or decline yet. Ask for the detail the request leaves out that the decision needs (for example the exact days, the amount, the reason, or who covers their work). Ask only for what is missing.',
+};
+
 const draftCard = (id: number, o: any) => ({ draft_id: String(id), to: o.to, cc: o.cc ?? null, subject: o.subject, body: o.body });
 
 async function ownDraft(clientNumber: string, userId: number, rawId: unknown) {
@@ -189,7 +200,10 @@ async function createDraft(clientNumber: string, userId: number, a: Args): Promi
   if (!mail) return fail('not_found');
   if (!mail.senderEmail) return fail('rejected', 'the email has no address to reply to');
   const dictated = text(a.text);
-  const body = dictated || await writeWithModel(clientNumber, userId, await replyTask(userId, mail, text(a.instruction)));
+  const intent = text(a.intent);
+  if (intent && !REPLY_INTENTS[intent]) return fail('bad_intent', 'intent is approve, decline or ask_detail');
+  const instruction = [intent ? REPLY_INTENTS[intent] : '', text(a.instruction)].filter(Boolean).join(' ');
+  const body = dictated || await writeWithModel(clientNumber, userId, await replyTask(userId, mail, instruction));
   await dropOlderDrafts(clientNumber, userId, threadId);
   const [out, reply] = await Promise.all([
     saveNewDraft(clientNumber, userId, {
