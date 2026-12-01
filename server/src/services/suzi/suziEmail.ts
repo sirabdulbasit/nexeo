@@ -115,10 +115,11 @@ export function withSignature(body: string, signature: string | null): string {
   return `${lines.join('\n').replace(/\s+$/, '')}\n\n${signature}`;
 }
 
-const replyTask = async (userId: number, mail: Mail, instruction: string) => {
+const replyTask = async (userId: number, mail: Mail, instruction: string, read?: { to?: string; cc?: string }) => {
   const { readEmail } = await import('../gmailService');
   const r = await readEmail(userId, mail.sourceId);
   if (!r.email) throw new Error(r.error ?? 'the email could not be read');
+  if (read) { read.to = String(r.email.to ?? ''); read.cc = String(r.email.cc ?? ''); }
   return `The email being answered:\nFrom: ${r.email.from}\nSubject: ${r.email.subject}\n"""\n${String(r.email.body ?? '').slice(0, MAX_BODY)}\n"""\n\n${instruction ? `What the user wants said: ${instruction}` : 'Write a suitable reply.'}`;
 };
 
@@ -131,6 +132,17 @@ export const REPLY_INTENTS: Record<string, string> = {
   decline: 'Decline the request politely and briefly. The user gave no reason, so give none and never invent one; offer to talk about it.',
   ask_detail: 'Do not approve or decline yet. Ask for the detail the request leaves out that the decision needs (for example the exact days, the amount, the reason, or who covers their work). Ask only for what is missing.',
 };
+
+/**
+ * T66 (founder 1 Dec, after the first approval went to Ali only): "the approval came to me with CC, so when approval
+ * granted the email should also go with same cc." An answer to an approval request keeps everyone who was on it: the
+ * sender in To, the other To and Cc addresses in Cc. Never his own addresses, never the sender twice.
+ */
+export function replyAllCc(to: unknown, cc: unknown, sender: unknown, mine: Set<string>): string {
+  const addrs = (v: unknown) => String(v ?? '').toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g) ?? [];
+  const not = new Set([...mine, ...addrs(sender)]);
+  return [...new Set([...addrs(to), ...addrs(cc)])].filter((e) => !not.has(e)).join(', ');
+}
 
 const draftCard = (id: number, o: any) => ({ draft_id: String(id), to: o.to, cc: o.cc ?? null, subject: o.subject, body: o.body });
 
@@ -203,11 +215,19 @@ async function createDraft(clientNumber: string, userId: number, a: Args): Promi
   const intent = text(a.intent);
   if (intent && !REPLY_INTENTS[intent]) return fail('bad_intent', 'intent is approve, decline or ask_detail');
   const instruction = [intent ? REPLY_INTENTS[intent] : '', text(a.instruction)].filter(Boolean).join(' ');
-  const body = dictated || await writeWithModel(clientNumber, userId, await replyTask(userId, mail, instruction));
+  const read: { to?: string; cc?: string } = {};
+  const body = dictated || await writeWithModel(clientNumber, userId, await replyTask(userId, mail, instruction, read));
+  // T66: an approval answer goes to everyone the request went to (reply-all).
+  let cc = '';
+  if (intent) {
+    if (dictated) { const { readEmail } = await import('../gmailService'); const r = await readEmail(userId, mail.sourceId); read.to = String(r.email?.to ?? ''); read.cc = String(r.email?.cc ?? ''); }
+    const own = await prisma.user.findFirst({ where: { id: userId, clientNumber } as any, select: { email: true, integrationEmail: true } as any }).catch(() => null) as any;
+    cc = replyAllCc(read.to, read.cc, mail.senderEmail, new Set([own?.email, own?.integrationEmail].filter(Boolean).map((e: string) => e.toLowerCase())));
+  }
   await dropOlderDrafts(clientNumber, userId, threadId);
   const [out, reply] = await Promise.all([
     saveNewDraft(clientNumber, userId, {
-      to: mail.senderEmail, subject: /^re:/i.test(mail.subject) ? mail.subject : `Re: ${mail.subject || '(no subject)'}`, body, threadId,
+      to: mail.senderEmail, ...(cc ? { cc } : {}), subject: /^re:/i.test(mail.subject) ? mail.subject : `Re: ${mail.subject || '(no subject)'}`, body, threadId,
     }, { feedEventId: mail.id }),
     replyStateOf(userId, mail.gmailThreadId),
   ]);
