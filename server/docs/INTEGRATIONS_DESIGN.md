@@ -440,6 +440,8 @@ inbound — done (DEF-447, §2d); outbound MCP held (owner 11-12).
 
 **Owed, not built:** an alert to the admin when a scheduled run is ABORTED or FAILED, so a stop never sits unnoticed for days. Waits on the founder's word.
 
+**Verified 1 Dec 2026, 05:00 PKT:** the first scheduled run after the change ran unattended: SUCCESS, 1,110 records read, 20 writes, 1.1% change (limit 80%), 4 skipped, nothing set aside.
+
 ## 2j. TMC Context (MCP) cannot connect: this box cannot reach its own public address (found 30 Nov 2026)
 
 **Seen by the founder, 30 Nov:** Connect step for "TMC Context" (`https://context.tmcltd.com/mcp`, Bearer token) shows "Not stored. The API at https://context.tmcltd.com did not answer in time."
