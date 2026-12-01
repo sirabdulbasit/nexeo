@@ -349,7 +349,8 @@ export interface DayPack {
   meeting_assistant?: { on: boolean; status_push?: true };
   /** F-4.8 slice 2 (agreed 13 Nov; 7 days and updated_at, 14 Nov): his meeting records. Absent = could not be read. */
   meetings_recorded?: RecordedMeeting[];
-  /** W-1: "How to work with <user>", his own facts learned by Suzi (key -> value). Absent = none yet. */
+  /** W-1: "How to work with <user>", his own facts learned by Suzi (key -> value). Absent = none yet.
+   *  `profile.work` (T67): his own work identity from his People note (profileWork.ts); absent = not known. */
   profile?: Record<string, unknown>;
   /** Link T61: his own devices' dock state; SLC offers Remote view only when a phone is fresh-docked. Absent = none reported. */
   devices?: Array<{ device_id: string; os: string | null; dock: { enabled: boolean; connected: boolean; docked: boolean; at: string; fresh: boolean } }>;
@@ -539,10 +540,12 @@ export async function buildDayPack(clientNumber: string, userId: number, opts: {
       prisma.user.findFirst({ where: { id: userId, clientNumber } as any, select: { email: true } as any }).then((u: any) => (typeof u?.email === 'string' ? u.email.toLowerCase() : null)).catch(() => null),
       // T56 (founder 27 Nov): her name, what she calls him, wake and sleep phrases are set in Nexeo's Settings.
       import('./assistantSettings').then(async (m) => m.packAssistant(await m.getAssistantSettings(clientNumber, userId))).catch(() => null),
-    ]).then(([p, email, assistant]) => {
-      const flat = Object.fromEntries(Object.entries(p ?? {}).filter(([k]) => !k.startsWith('assistant.')));
-      return Object.keys(flat).length || email || assistant
-        ? { profile: { ...flat, ...(email ? { email } : {}), ...(assistant ? { assistant } : {}) } } : {};
+      // T67 (both AGREE 1 Dec): his own work identity from his People note; absent = not known or unreadable.
+      import('./profileWork').then(({ packWork }) => packWork(clientNumber, userId)).catch(() => null),
+    ]).then(([p, email, assistant, work]) => {
+      const flat = Object.fromEntries(Object.entries(p ?? {}).filter(([k]) => !k.startsWith('assistant.') && k !== 'work'));
+      return Object.keys(flat).length || email || assistant || work
+        ? { profile: { ...flat, ...(email ? { email } : {}), ...(assistant ? { assistant } : {}), ...(work ? { work } : {}) } } : {};
     })),
     // T38: a radar that can't be read leaves `risks` out (never an empty list that says "no risks").
     opt('risks', () => import('../brain/riskRadarService').then(({ getLatestForUser }) => getLatestForUser(clientNumber, userId)).then((d: any) => ({ risks: toPackRisks(d) })).catch(() => ({}))),
