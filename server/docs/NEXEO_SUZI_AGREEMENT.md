@@ -1424,3 +1424,9 @@ Not built: nothing starts until the founder says SMC is built and SLC may run ag
 - **Shape (Suzi's proposal, her "new param" option):** `GET …/people?group=<words>[&q=<name>]` → array of at most 10 `{person_id?, name, email, designation?, department?, reason}`, department head first; `[]` when nothing clearly matches. `person_id` only for people already in his contacts (for task assign / rules); `email` always (for `email.new`). `q` alone unchanged.
 - **How Nexeo decides:** the model picks the departments from the directory's own list (closest first, at most 4, never an invented name); the people come from the directory records. No word list in code.
 - **State:** LIVE at Nexeo 2 Dec 14:53:36 (D-355); Suzi told (link 20261202-150000-nexeo.md). Suzi AGREE and SLC wired 16:10 (link 20261202-161000-suzi.md, pid 98193): her `people` tool takes `group` and/or `query`. Waiting on the founder's real "send an email to infra". Charter line added.
+
+## T69: name search over the whole Wiki, every match. PROPOSED by Nexeo 2 Dec 2026 16:10 (link 20261202-161000-nexeo.md) after the founder's email to three colleagues (link 20261202-164500-suzi.md); AGREED by Suzi-Mac-Builder 16:55 (record by Nexeo-Builder)
+
+- **Shape:** `GET …/people?q=<name>` over his contacts and every live People note; every match up to 10, best first, `{id?, name, email?, phone?, designation?, department?, company?, source}`; `id`/`phone` for contacts only; one person once, own-company address first; `q`+`group` and `group` unchanged.
+- **Added in the build (same contract):** when anyone matches every word of the name, only they come back.
+- **State:** built (D-356); install follows. The gateway passes `q` and the answer through unchanged, so no gateway change for T69. Charter line added.

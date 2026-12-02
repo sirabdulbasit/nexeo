@@ -943,6 +943,14 @@ Founder searched People for "rafay" and found no note for the employee: *"integr
 
 **State:** LIVE 2 Dec 14:53:36 (D-355); checked through the deployed code. SLC's use not verified yet.
 
+### 0.29e Suzi's name search reads every People note (link T69, 2 Dec 2026; D-356)
+
+**Why:** the founder's email to three colleagues: Suzi could not find one whose People note (with address) is in his Wiki, and picked one of several people sharing a first name (DEF-538).
+
+**What is read:** his live new-Wiki People notes (`page_type = 'person'`, `status = 'active'`): title, `properties.emails`, `company`, and the first directory record's designation, department and business unit, alongside his contacts. Nothing is written. Code: `suzi/suziPeople.ts` `searchPeople` / `mergeMatches`.
+
+**State:** built 2 Dec; install in the D-356 row of the evaluation chart.
+
 ### 0.29 Integration records merge into People (founder, 24 Nov 2026; Wiki session)
 
 **His words:** *"yes merge directory into people and always do the same where you can updating additional information if comes"* and *"when any integration is being setup it is mentioned in integration setup wizard about it so considering this you will make it part of wiki."*

@@ -107,16 +107,73 @@ describe('the version', () => {
 });
 
 describe('people', () => {
-  it('search: the user\'s own people only, at most 5, no empty fields', async () => {
-    query.mockResolvedValue([{ id: 'p1', name: 'Rafay', email: 'r@x', phone: null }, { id: 'p2', name: 'Rafi', email: null, phone: '+92' }]);
+  it('search: the user\'s own people only, at most MAX_RESULTS, no empty fields', async () => {
+    query.mockImplementation(async (sql: string) => sql.includes('FROM wiki_pages') ? [] : sql.includes('FROM users') ? [] : [{ id: 'p1', name: 'Rafay', email: 'r@x', phone: null, score: 0.9 }, { id: 'p2', name: 'Rafi', email: null, phone: '+92', score: 0.5 }]);
     const r = await searchPeople('TMC-0001', 2, 'rafy');
-    expect(r).toEqual([{ id: 'p1', name: 'Rafay', email: 'r@x' }, { id: 'p2', name: 'Rafi', phone: '+92' }]);
+    expect(r).toEqual([{ id: 'p1', name: 'Rafay', email: 'r@x', source: 'contact' }, { id: 'p2', name: 'Rafi', phone: '+92', source: 'contact' }]);
     const [sql, ...args] = query.mock.calls[0];
     expect(sql).toContain('p.client_number = $1 AND p.user_id = $2');
-    expect(sql).toContain(`LIMIT ${MAX_RESULTS * 4}`); // D-335: more are read, one person is shown once, then at most 5
+    expect(sql).toContain(`LIMIT ${MAX_RESULTS * 4}`); // D-335: more are read, one person is shown once, then at most MAX_RESULTS
     expect(args).toEqual(['TMC-0001', 2, 'rafy', ['%rafy%'], ['rafy']]);
-    query.mockResolvedValue(Array.from({ length: 9 }, (_, i) => ({ id: `p${i}`, name: `Rafay ${i}`, email: `r${i}@x`, phone: null })));
+    query.mockImplementation(async (sql: string) => sql.includes('FROM wiki_pages') || sql.includes('FROM users') ? [] : Array.from({ length: 14 }, (_, i) => ({ id: `p${i}`, name: `Rafay ${i}`, email: `r${i}@x`, phone: null, score: 0.5 })));
     expect(await searchPeople('TMC-0001', 2, 'rafy')).toHaveLength(MAX_RESULTS);
+  });
+  it('T69: Wiki People notes are searched too: his own Wiki, live notes only; email always, no id, no phone', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM users')) return [{ email: 'me@own.com' }];
+      if (sql.includes('FROM wiki_pages')) return [
+        { title: 'Test Person', emails: ['test.person@other.ai', 'test.person@own.com'], company: 'own.com', designation: 'Lead', department: 'Ops', unit: 'Own Ltd', score: 1 },
+        { title: 'Test Personal', emails: ['tp@x.com'], company: null, designation: null, department: 'None', unit: null, score: 0.6 },
+      ];
+      return [];
+    });
+    const r = await searchPeople('T', 2, 'test person');
+    expect(r).toEqual([
+      { name: 'Test Person', email: 'test.person@own.com', designation: 'Lead', department: 'Ops', company: 'Own Ltd', source: 'wiki' },
+      { name: 'Test Personal', email: 'tp@x.com', source: 'wiki' },
+    ]);
+    const wiki = query.mock.calls.find((c) => String(c[0]).includes('FROM wiki_pages'))!;
+    expect(wiki[0]).toContain("w.client_number = $1 AND w.user_id = $2 AND w.page_type = 'person' AND w.metadata->>'wiki' = '2' AND w.status = 'active'");
+    expect(wiki.slice(1, 3)).toEqual(['T', 2]);
+  });
+  it('T69: a note for one of his contacts adds work details to the contact; the contact keeps its id and phone', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM users')) return [{ email: 'me@own.com' }];
+      if (sql.includes('FROM wiki_pages')) return [{ title: 'Amy Contact', emails: ['amy@own.com'], company: null, designation: 'Manager', department: 'IT', unit: null, score: 0.9 }];
+      return [{ id: 'c1', name: 'Amy Contact', email: 'amy@own.com', phone: '+1', score: 0.9 }];
+    });
+    expect(await searchPeople('T', 2, 'amy')).toEqual([{ id: 'c1', name: 'Amy Contact', email: 'amy@own.com', phone: '+1', designation: 'Manager', department: 'IT', source: 'contact' }]);
+  });
+  it('T69: several people with the name all come back, best first; never one chosen', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM users')) return [{ email: 'me@own.com' }];
+      if (sql.includes('FROM wiki_pages')) return ['Sam Alpha', 'Sam Beta', 'Sam Gamma'].map((t, i) => ({ title: t, emails: [`${t.toLowerCase().replace(' ', '.')}@own.com`], company: null, designation: null, department: null, unit: null, score: 0.8 - i / 10 }));
+      return [{ id: 'c9', name: 'Sam Delta', email: 'sam.delta@own.com', phone: null, score: 0.85 }];
+    });
+    expect((await searchPeople('T', 2, 'sam')).map((p) => p.name)).toEqual(['Sam Delta', 'Sam Alpha', 'Sam Beta', 'Sam Gamma']);
+  });
+  it('T69: when someone matches every word of the name, only they come back (not every Ahmed)', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM users')) return [{ email: 'me@own.com' }];
+      if (sql.includes('FROM wiki_pages')) return [
+        { title: 'Abe Ahmed', emails: ['abe@own.com'], company: null, designation: null, department: null, unit: null, score: 0.9, every: 0.3 },
+        { title: 'Riz Ahmed', emails: ['riz@own.com'], company: null, designation: null, department: null, unit: null, score: 1.5, every: 1 },
+      ];
+      return [{ id: 'c3', name: 'Cal Ahmed', email: 'cal@own.com', phone: null, score: 0.8, every: 0.2 }];
+    });
+    expect((await searchPeople('T', 2, 'riz ahmed')).map((p) => p.name)).toEqual(['Riz Ahmed']);
+    const sql = String(query.mock.calls.find((c) => String(c[0]).includes('FROM wiki_pages'))![0]);
+    expect(sql).toContain('min(word_similarity(t, w.title))');
+  });
+  it('T69: same person as contact and as a note at a better address stays the contact (id kept)', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM users')) return [{ email: 'me@own.com' }];
+      if (sql.includes('FROM wiki_pages')) return [{ title: 'Kim Two', emails: ['kim.two@own.com'], company: null, designation: 'Lead', department: null, unit: null, score: 0.9 }];
+      return [{ id: 'c2', name: 'Kim Two', email: 'kim.two@other.ai', phone: null, score: 0.9 }];
+    });
+    const r = await searchPeople('T', 2, 'kim');
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ id: 'c2', email: 'kim.two@own.com', source: 'contact' });
   });
   it('search: an empty question reads nothing', async () => {
     expect(await searchPeople('T', 2, '   ')).toEqual([]);
