@@ -1429,4 +1429,4 @@ Not built: nothing starts until the founder says SMC is built and SLC may run ag
 
 - **Shape:** `GET …/people?q=<name>` over his contacts and every live People note; every match up to 10, best first, `{id?, name, email?, phone?, designation?, department?, company?, source}`; `id`/`phone` for contacts only; one person once, own-company address first; `q`+`group` and `group` unchanged.
 - **Added in the build (same contract):** when anyone matches every word of the name, only they come back.
-- **State:** built (D-356); install follows. The gateway passes `q` and the answer through unchanged, so no gateway change for T69. Charter line added.
+- **State:** LIVE at Nexeo 2 Dec 16:22:16 (D-356); Suzi told (link 20261202-162300-nexeo.md). The gateway passes `q` and the answer through unchanged, so no gateway change for T69. Charter line added.

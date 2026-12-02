@@ -949,7 +949,7 @@ Founder searched People for "rafay" and found no note for the employee: *"integr
 
 **What is read:** his live new-Wiki People notes (`page_type = 'person'`, `status = 'active'`): title, `properties.emails`, `company`, and the first directory record's designation, department and business unit, alongside his contacts. Nothing is written. Code: `suzi/suziPeople.ts` `searchPeople` / `mergeMatches`.
 
-**State:** built 2 Dec; install in the D-356 row of the evaluation chart.
+**State:** LIVE 2 Dec 16:22:16 (D-356); checked through the deployed code. His use through SLC not verified yet.
 
 ### 0.29 Integration records merge into People (founder, 24 Nov 2026; Wiki session)
 
