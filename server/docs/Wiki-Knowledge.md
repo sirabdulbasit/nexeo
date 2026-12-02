@@ -935,6 +935,14 @@ Founder searched People for "rafay" and found no note for the employee: *"integr
 
 **State:** LIVE 1 Dec 22:23:41 (D-354); pack verified for him. Suzi's answer not verified yet.
 
+### 0.29d Suzi reaches a team through the directory records (link T68, 2 Dec 2026; D-355)
+
+**Why:** he said "send an email to infra"; Suzi's people lookup knew names only (DEF-536).
+
+**What is read:** the live Employee Directory records (Wiki sources, `details.fields`: name, email, designation, departmentName, departmentHead). The model judges which department names the words mean; the people are the records of those departments, each department's head first. Code: `suzi/suziGroupPeople.ts`, route `GET …/people?group=`. Nothing is written to the Wiki.
+
+**State:** built 2 Dec; install in the D-355 row of the evaluation chart.
+
 ### 0.29 Integration records merge into People (founder, 24 Nov 2026; Wiki session)
 
 **His words:** *"yes merge directory into people and always do the same where you can updating additional information if comes"* and *"when any integration is being setup it is mentioned in integration setup wizard about it so considering this you will make it part of wiki."*

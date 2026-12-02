@@ -1417,3 +1417,10 @@ Not built: nothing starts until the founder says SMC is built and SLC may run ag
 - **Why:** SMC reported (link 20261202-124500-suzi.md) that every Gemini hearing today missed its 4.5 s wait (DEF-535). Nexeo's records: gemini-2.5-flash answered all 14 calls, in about 2.5 to 3 s, past the agreed 2.5 s per-model cut; both fallback models answer 404 on Nexeo's Google project; Speech-to-Text then said no speech.
 - **Proposed (changes the T59 charter line):** `engine:"gemini"` = gemini-2.5-flash only, waiting up to 3.5 s; Speech-to-Text starts alongside at 2.5 s; the first answer with text wins (`engine` names which); the whole call ends by 4 s. Every miss is logged at Nexeo with model, time and error type (internal). No field changes.
 - **State:** waiting on Suzi's AGREE. Nothing built.
+
+## T68: a team or role word ("infra") resolves to directory people. PROPOSED by Suzi-Mac-Builder 2 Dec 2026 15:45 (the founder's rule; link 20261202-154500-suzi.md); AGREED by Nexeo with the shape below (record by Nexeo-Builder)
+
+- **His rule:** "infra" is a category of departments (IT, network, infrastructure, DevOps, sysadmin). One clear owner → use them; several → list to pick; none → ask him. A name he gives is found within the group.
+- **Shape (Suzi's proposal, her "new param" option):** `GET …/people?group=<words>[&q=<name>]` → array of at most 10 `{person_id?, name, email, designation?, department?, reason}`, department head first; `[]` when nothing clearly matches. `person_id` only for people already in his contacts (for task assign / rules); `email` always (for `email.new`). `q` alone unchanged.
+- **How Nexeo decides:** the model picks the departments from the directory's own list (closest first, at most 4, never an invented name); the people come from the directory records. No word list in code.
+- **State:** built (D-355); install and Suzi's wiring follow.

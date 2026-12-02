@@ -239,13 +239,20 @@ router.get('/held', async (req: Request, res: Response) => {
   }
 });
 
-/** Link T12, P3: the user's own people, by name. Results are never logged, only their number. */
+/** Link T12, P3: the user's own people, by name; T68: `group=` for a team or role word. Results are never logged, only their number. */
 router.get('/people', async (req: Request, res: Response) => {
   const who = await activeUser(req, res);
   if (!who) return;
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-  if (!q) { res.status(400).json({ error: 'q is required' }); return; }
+  const group = typeof req.query.group === 'string' ? req.query.group.trim() : '';
+  if (!q && !group) { res.status(400).json({ error: 'q or group is required' }); return; }
   try {
+    // Link T68 (founder 2 Dec): a team or role word ("infra") names the directory people of the departments it means.
+    if (group) {
+      const { searchGroup } = await import('../services/suzi/suziGroupPeople');
+      res.json(await searchGroup(who.tenantId, who.userId, group, q || undefined));
+      return;
+    }
     const results = await searchPeople(who.tenantId, who.userId, q);
     log.info('people served', { userId: who.userId, clientNumber: who.tenantId, results: results.length });
     res.json(results);
