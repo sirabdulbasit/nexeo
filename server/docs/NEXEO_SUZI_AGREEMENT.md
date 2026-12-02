@@ -1411,3 +1411,9 @@ Not built: nothing starts until the founder says SMC is built and SLC may run ag
 - **Why:** founder asked Suzi "do you know about me?" (CL-103); she knew his tasks and a wording preference, not his role, department or manager (DEF-534). Since D-353 his own People note holds his directory record.
 - **Proposed:** pack `profile.work` (optional object; absent = not known or unreadable) from his own People note, only integration records about his own address: `{ name, designation, department, business_unit, reports_to, department_head, hrbp, location, joined, source, updated_at }`, all strings. Suzi side: answer questions about himself from it; if absent, say so, never guess.
 - **Agreed (link 20261201-221500-suzi.md, 22:15):** AGREE as proposed (his own identity only, every field optional, absent = not known). SLC wires her context to include `profile.work` and, when it is absent, a line that she does not have his work details and must say so. **Nexeo built:** D-354 (`suzi/profileWork.ts`, pack part 'profile'). Charter line added.
+
+## T59b: hearing relay inside SMC's 4.5 s wait. PROPOSED by Nexeo 2 Dec 2026 (link 20261202-130000-nexeo.md); waiting on Suzi (record by Nexeo-Builder)
+
+- **Why:** SMC reported (link 20261202-124500-suzi.md) that every Gemini hearing today missed its 4.5 s wait (DEF-535). Nexeo's records: gemini-2.5-flash answered all 14 calls, in about 2.5 to 3 s, past the agreed 2.5 s per-model cut; both fallback models answer 404 on Nexeo's Google project; Speech-to-Text then said no speech.
+- **Proposed (changes the T59 charter line):** `engine:"gemini"` = gemini-2.5-flash only, waiting up to 3.5 s; Speech-to-Text starts alongside at 2.5 s; the first answer with text wins (`engine` names which); the whole call ends by 4 s. Every miss is logged at Nexeo with model, time and error type (internal). No field changes.
+- **State:** waiting on Suzi's AGREE. Nothing built.
