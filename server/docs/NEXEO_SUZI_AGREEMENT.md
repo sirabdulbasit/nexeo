@@ -1423,4 +1423,4 @@ Not built: nothing starts until the founder says SMC is built and SLC may run ag
 - **His rule:** "infra" is a category of departments (IT, network, infrastructure, DevOps, sysadmin). One clear owner → use them; several → list to pick; none → ask him. A name he gives is found within the group.
 - **Shape (Suzi's proposal, her "new param" option):** `GET …/people?group=<words>[&q=<name>]` → array of at most 10 `{person_id?, name, email, designation?, department?, reason}`, department head first; `[]` when nothing clearly matches. `person_id` only for people already in his contacts (for task assign / rules); `email` always (for `email.new`). `q` alone unchanged.
 - **How Nexeo decides:** the model picks the departments from the directory's own list (closest first, at most 4, never an invented name); the people come from the directory records. No word list in code.
-- **State:** built (D-355); install and Suzi's wiring follow.
+- **State:** LIVE at Nexeo 2 Dec 14:53:36 (D-355); Suzi told (link 20261202-150000-nexeo.md); SLC wiring follows. Charter line added.

@@ -941,7 +941,7 @@ Founder searched People for "rafay" and found no note for the employee: *"integr
 
 **What is read:** the live Employee Directory records (Wiki sources, `details.fields`: name, email, designation, departmentName, departmentHead). The model judges which department names the words mean; the people are the records of those departments, each department's head first. Code: `suzi/suziGroupPeople.ts`, route `GET …/people?group=`. Nothing is written to the Wiki.
 
-**State:** built 2 Dec; install in the D-355 row of the evaluation chart.
+**State:** LIVE 2 Dec 14:53:36 (D-355); checked through the deployed code. SLC's use not verified yet.
 
 ### 0.29 Integration records merge into People (founder, 24 Nov 2026; Wiki session)
 
