@@ -36,8 +36,9 @@ import { SPEECH_OPS, runSpeechOp } from './suziSpeech';
 import { REMOTE_OPS, runRemoteOp } from './suziRemote';
 import { PLACE_OPS, runPlaceOp } from './suziPlaces';
 import { PERSONAL_OPS, runPersonalOp } from './suziPersonal';
+import { MEMORY_OPS, runMemoryOp } from './memoryGate';
 
-export const ACT_OPS = ['proposal.dismiss', 'item.advise', 'seen.update', 'advice.feedback', 'job.run_now', 'task.update', 'task.create', 'task.followup', 'email.delegate', 'rule.set', 'rule.remove', 'whatsapp.to_user', ...EMAIL_OPS, ...GAP_OPS, ...CALENDAR_OPS, ...MEETING_OPS, ...DELEGATION_OPS, ...W1_OPS, ...OPERATOR_OPS, ...SPEECH_OPS, ...REMOTE_OPS, ...PLACE_OPS, ...PERSONAL_OPS] as const;
+export const ACT_OPS = ['proposal.dismiss', 'item.advise', 'seen.update', 'advice.feedback', 'job.run_now', 'task.update', 'task.create', 'task.followup', 'email.delegate', 'rule.set', 'rule.remove', 'whatsapp.to_user', ...EMAIL_OPS, ...GAP_OPS, ...CALENDAR_OPS, ...MEETING_OPS, ...DELEGATION_OPS, ...W1_OPS, ...OPERATOR_OPS, ...SPEECH_OPS, ...REMOTE_OPS, ...PLACE_OPS, ...PERSONAL_OPS, ...MEMORY_OPS] as const;
 const STALE_RUNNING_MS = 5 * 60_000;
 
 export interface ActRequest {
@@ -58,6 +59,10 @@ export interface ActRequest {
 export type ActResponse =
   | { status: 200; body: { ok: true; audit_id: string; item: unknown; replayed?: boolean } }
   | { status: 400 | 403 | 404 | 409; body: { ok: false; audit_id?: string; error: string; detail?: string; replayed?: boolean } };
+
+/** T70: answers to recent memory offers, by idempotency key (10 minutes), so a resend is not a second hearing. */
+const MEMORY_REPLAY_MS = 10 * 60_000;
+const memoryReplies = new Map<string, { at: number; body: { ok: true; audit_id: string; item: unknown } }>();
 
 const fingerprint = (op: string, args: unknown) =>
   crypto.createHash('sha256').update(`${op}\u0000${JSON.stringify(args ?? {})}`).digest('hex');
@@ -261,6 +266,34 @@ export async function act(clientNumber: string, userId: number, req: ActRequest)
       });
     }
     if (out.ok) return { status: 200, body: { ok: true, audit_id: auditId, item: out.item } };
+    return { status: statusOf(out.error), body: { ok: false, audit_id: auditId, error: out.error, ...(out.detail ? { detail: out.detail } : {}) } };
+  }
+
+  // Link T70 memory gate (founder 3 Dec; NLC AGREE): what is remembered about him passes one gate. Like the personal
+  // wiki it is never in suzi_act_log (his words would be copied there); the audit line carries the outcome, never text.
+  if ((MEMORY_OPS as readonly string[]).includes(req.op)) {
+    const g = { signatureVerified: req.signature_verified === true, deviceId: req.device_id ?? null };
+    let puts = 0;
+    // A resend of the same offer must not count as hearing it twice (that would confirm it): answer it from memory.
+    const seenKey = `${clientNumber}:${userId}:${key}`;
+    const again = memoryReplies.get(seenKey);
+    if (again && Date.now() - again.at < MEMORY_REPLAY_MS) return { status: 200, body: { ...again.body, replayed: true } };
+    const out = await runMemoryOp(clientNumber, userId, req.op, req.args ?? {}, g, {
+      personal: (op, args) => runPersonalOp(clientNumber, userId, op, args, { ...g, idempotencyKey: `${key}:${op === 'personal.put' ? (puts += 1) : 0}` }),
+    });
+    const auditId = `memory-${crypto.randomUUID()}`;
+    await audit({
+      clientNumber, actorId: userId, actorKind: 'user', action: `suzi.act.${req.op}`, subjectType: 'memory',
+      subjectId: out.ok ? String((out.item as any)?.id ?? '') || null : null, result: out.ok ? 'success' : 'failure',
+      details: { audit_id: auditId, device_id: req.device_id ?? null, signature_verified: req.signature_verified === true,
+        ...(out.ok ? { outcome: (out.item as any)?.outcome ?? null, shelf: (out.item as any)?.shelf ?? null } : { error: out.error }) },
+    });
+    if (out.ok) {
+      const body = { ok: true as const, audit_id: auditId, item: out.item };
+      memoryReplies.set(seenKey, { at: Date.now(), body });
+      if (memoryReplies.size > 500) for (const [k, v] of memoryReplies) if (Date.now() - v.at >= MEMORY_REPLAY_MS) memoryReplies.delete(k);
+      return { status: 200, body };
+    }
     return { status: statusOf(out.error), body: { ok: false, audit_id: auditId, error: out.error, ...(out.detail ? { detail: out.detail } : {}) } };
   }
 

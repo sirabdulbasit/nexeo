@@ -251,6 +251,7 @@ export async function packPersonal(clientNumber: string, userId: number): Promis
     let truncated = rows.length > PERSONAL_LIMITS.packEntries;
     for (const r of rows.slice(0, PERSONAL_LIMITS.packEntries)) {
       const e = toEntry(r);
+      if (e.facts.state === 'heard_once') continue; // T70: heard once is not a fact yet
       const size = Buffer.byteLength(JSON.stringify(e));
       if (bytes + size > PERSONAL_LIMITS.packBytes) { truncated = true; break; }
       bytes += size;
@@ -274,7 +275,7 @@ export async function searchPersonal(clientNumber: string, userId: number, rawQu
             (SELECT count(*) FROM unnest($3::text[]) p WHERE title ILIKE p) * 2
           + (SELECT count(*) FROM unnest($3::text[]) p WHERE body_text ILIKE p OR facts::text ILIKE p) AS hits
        FROM wiki_personal_entries
-      WHERE client_number = $1 AND user_id = $2
+      WHERE client_number = $1 AND user_id = $2 AND COALESCE(facts->>'state', '') <> 'heard_once'
         AND EXISTS (SELECT 1 FROM unnest($3::text[]) p WHERE title ILIKE p OR body_text ILIKE p OR facts::text ILIKE p)
       ORDER BY hits DESC, updated_at DESC LIMIT ${PERSONAL_LIMITS.search}`,
     clientNumber, userId, pats,

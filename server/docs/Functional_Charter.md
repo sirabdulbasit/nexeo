@@ -325,6 +325,8 @@ Founder, 13 Nov 2026: "nothing should be stored or saved outside of wiki", for t
 | `personal.list` {folder?, kind?, since?} → {entries} | T64: his entries, newest first, at most 200 | signed |
 | `personal.remove` {entry_id} → {removed: true} | T64: idempotent | signed |
 | `personal.forget` {all: true} → {removed: n} | T64: removes his whole personal wiki | signed |
+| `memory.offer` {text, said_at?, explicit?} → {outcome: kept {shelf, id, state, text} \| merged {shelf, id, text} \| conflict {shelf, id, existing, offered} \| known {where} \| rule {text} \| request {text} \| dropped {why}} | Link T70 memory gate (founder 3 Dec 2026; NLC AGREE 13:25): what is remembered about him, from NLC or NMC, passes one gate at Nexeo. One model step judges the remark; code checks the judgement. `kept` without `explicit` is `heard_once`: stored, in no pack, no search and no note text until offered again or resolved; removed after 30 days. `rule` and `request` store nothing: Suzi proposes the rule to him and uses `rule.set`. personal shelf = a T64 entry; official = `memory.<slug>` on his profile note. A resend with the same idempotency_key is answered from memory (`replayed`). `profile.update` with `memory.*` stays until both devices have switched | signed |
+| `memory.resolve` {id, keep: existing \| offered} → {outcome: kept, shelf, id, state: confirmed, text} | T70: his answer to a `conflict`; `not_found` when nothing waits on that id | signed |
 | `learning.note` | GENERIC learning, relayed unread to Suzi Master (SuziUpgrade Charter) | yes, by the device |
 
 ## Operating the computer (row 13, link T41, both AGREE 18 Nov 2026)

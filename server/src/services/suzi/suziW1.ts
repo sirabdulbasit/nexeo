@@ -92,18 +92,30 @@ export const isPersonalKey = (k: string) => k.startsWith('personal.');
 /** A key that is kept and returned but never printed in the note's text. */
 export const isRawKey = (k: string) => (RAW_PROFILE_KEYS as readonly string[]).includes(k) || isPersonalKey(k);
 
+/** T70 (founder 3 Dec 2026): something heard once is kept but is not a fact yet: no reader gets it, no line prints it. */
+export const isHeardOnce = (record: unknown) => !!record && typeof record === 'object' && (record as any).state === 'heard_once';
+
+/** T70: his profile note's records as stored ({value, evidence_count, updated, state?, pending?} by key, without `profile.`). For the memory gate only. */
+export async function profileRecords(clientNumber: string, userId: number): Promise<Record<string, any>> {
+  const { getNote } = await import('../wiki/wikiStore');
+  const n = await getNote(clientNumber, userId, { title: profileTitle(await userName(clientNumber, userId)) }).catch(() => null);
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries((n?.properties ?? {}) as Record<string, any>)) if (k.startsWith('profile.') && v && typeof v === 'object') out[k.slice(8)] = v;
+  return out;
+}
+
 /** His profile note's facts, for the pack's profile{} (key -> value). null when there is none or it cannot be read. */
 export async function profileOf(clientNumber: string, userId: number): Promise<Record<string, unknown> | null> {
   const { getNote } = await import('../wiki/wikiStore');
   const n = await getNote(clientNumber, userId, { title: profileTitle(await userName(clientNumber, userId)) }).catch(() => null);
   const p = (n?.properties ?? {}) as Record<string, any>;
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(p)) if (k.startsWith('profile.') && v && typeof v === 'object') out[k.slice(8)] = (v as any).value;
+  for (const [k, v] of Object.entries(p)) if (k.startsWith('profile.') && v && typeof v === 'object' && !isHeardOnce(v)) out[k.slice(8)] = (v as any).value;
   return Object.keys(out).length ? out : null;
 }
 
 export async function runW1Op(clientNumber: string, userId: number, op: string, a: Args, confirmed: boolean,
-  gate: { signatureVerified: boolean; deviceId?: string | null; from?: 'settings' }): Promise<Result> {
+  gate: { signatureVerified: boolean; deviceId?: string | null; from?: 'settings' | 'gate' }): Promise<Result> {
   const { sourceId, saveSource, readSource } = await import('../wiki/wikiSources');
   const writer = { clientNumber, userId };
 
@@ -146,7 +158,10 @@ export async function runW1Op(clientNumber: string, userId: number, op: string, 
     const notes = Array.isArray(a.notes) ? (a.notes as any[]).slice(0, 100)
       : typeof a.key === 'string' && a.value !== undefined ? [{ key: a.key, value: a.value, evidence_count: 0, updated: new Date().toISOString() }] : [];
     const clean = notes
-      .map((n) => ({ key: text(n?.key).slice(0, 80), value: n?.value, evidence_count: Number(n?.evidence_count) || 0, updated: text(n?.updated) || new Date().toISOString() }))
+      .map((n) => ({ key: text(n?.key).slice(0, 80), value: n?.value, evidence_count: Number(n?.evidence_count) || 0, updated: text(n?.updated) || new Date().toISOString(),
+        // T70: only Nexeo's own memory gate sets a state or a pending value; a device cannot send them.
+        ...(gate.from === 'gate' && n?.state === 'heard_once' ? { state: 'heard_once' as const } : {}),
+        ...(gate.from === 'gate' && typeof n?.pending === 'string' && n.pending ? { pending: n.pending as string } : {}) }))
       .filter((n) => /^[a-z0-9_.-]+$/i.test(n.key) && !n.key.startsWith('learned.') && n.value !== undefined && JSON.stringify(n.value).length <= 2000);
     if (!clean.length) return fail('bad_notes', 'notes[{key, value, evidence_count, updated}]');
     const { writeNote, getNote } = await import('../wiki/wikiStore');
@@ -156,7 +171,8 @@ export async function runW1Op(clientNumber: string, userId: number, op: string, 
     // its source is removed with every citation (forgotten everywhere, as identity.delete does).
     const forgotten = (v: unknown) => v === '' || v === null;
     const props: Record<string, unknown> = {};
-    for (const n of clean) props[`profile.${n.key}`] = forgotten(n.value) ? null : { value: n.value, evidence_count: n.evidence_count, updated: n.updated };
+    for (const n of clean) props[`profile.${n.key}`] = forgotten(n.value) ? null
+      : { value: n.value, evidence_count: n.evidence_count, updated: n.updated, ...('state' in n ? { state: n.state } : {}), ...('pending' in n ? { pending: n.pending } : {}) };
     const existing = await getNote(clientNumber, userId, { title }).catch(() => null);
     const merged: Record<string, any> = { ...((existing?.properties ?? {}) as Record<string, any>), ...props };
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
@@ -175,6 +191,7 @@ export async function runW1Op(clientNumber: string, userId: number, op: string, 
     for (const n of clean) {
       if (forgotten(n.value)) { await removeSource(writer, keySource(n.key)).catch(() => undefined); continue; }
       if (isPersonalKey(n.key)) continue; // T55: no text of a personal matter outside the note's own properties
+      if ('state' in n) { await removeSource(writer, keySource(n.key)).catch(() => undefined); continue; } // T70: heard once is not a fact yet, so no source and no line
       const at = new Date(n.updated);
       await saveSource({
         clientNumber, userId, kind: 'record', externalId: `profile:${n.key}`, title: gate.from === 'settings' ? `His Settings: ${n.key}` : `Suzi learned: ${n.key}`,
@@ -184,7 +201,7 @@ export async function runW1Op(clientNumber: string, userId: number, op: string, 
       });
     }
     const keys = Object.keys(merged).filter((k) => k.startsWith('profile.')).sort();
-    const lines = keys.filter((k) => !isRawKey(k.slice(8))).map((k) => { const v: any = merged[k]; return `- **${k.slice(8)}**: ${typeof v?.value === 'string' ? v.value : JSON.stringify(v?.value)} (seen ${v?.evidence_count ?? 0} times)`; });
+    const lines = keys.filter((k) => !isRawKey(k.slice(8)) && !isHeardOnce(merged[k])).map((k) => { const v: any = merged[k]; return `- **${k.slice(8)}**: ${typeof v?.value === 'string' ? v.value : JSON.stringify(v?.value)} (seen ${v?.evidence_count ?? 0} times)`; });
     // Only sources the Wiki holds are cited (a key learned before sources were kept has none yet).
     const { sourcesHeld } = await import('../wiki/wikiSources');
     const heldMap = await sourcesHeld(clientNumber, userId, keys.map((k) => keySource(k.slice(8)))).catch(() => new Map<string, unknown>());
