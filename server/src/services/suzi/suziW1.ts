@@ -92,6 +92,9 @@ export const isPersonalKey = (k: string) => k.startsWith('personal.');
 /** A key that is kept and returned but never printed in the note's text. */
 export const isRawKey = (k: string) => (RAW_PROFILE_KEYS as readonly string[]).includes(k) || isPersonalKey(k);
 
+/** Founder 3 Dec 2026: a key he set himself in an app's Settings (signature, wake and stop phrases), not something learned about him. */
+export const isSettingKey = (k: string) => k.startsWith('assistant.') || k.startsWith('email.') || k.startsWith('settings.');
+
 /** T70 (founder 3 Dec 2026): something heard once is kept but is not a fact yet: no reader gets it, no line prints it. */
 export const isHeardOnce = (record: unknown) => !!record && typeof record === 'object' && (record as any).state === 'heard_once';
 
@@ -201,7 +204,12 @@ export async function runW1Op(clientNumber: string, userId: number, op: string, 
       });
     }
     const keys = Object.keys(merged).filter((k) => k.startsWith('profile.')).sort();
-    const lines = keys.filter((k) => !isRawKey(k.slice(8)) && !isHeardOnce(merged[k])).map((k) => { const v: any = merged[k]; return `- **${k.slice(8)}**: ${typeof v?.value === 'string' ? v.value : JSON.stringify(v?.value)} (seen ${v?.evidence_count ?? 0} times)`; });
+    const shown = keys.filter((k) => !isRawKey(k.slice(8)) && !isHeardOnce(merged[k]));
+    const lineOf = (k: string) => { const v: any = merged[k]; const val = typeof v?.value === 'string' ? v.value : JSON.stringify(v?.value); return isSettingKey(k.slice(8)) ? `- **${k.slice(8)}**: ${val}` : `- **${k.slice(8)}**: ${val} (seen ${v?.evidence_count ?? 0} times)`; };
+    // Founder 3 Dec 2026: what he set himself (Settings) is shown apart from what was learned about him.
+    const settingLines = shown.filter((k) => isSettingKey(k.slice(8))).map(lineOf);
+    const learnedLines = shown.filter((k) => !isSettingKey(k.slice(8))).map(lineOf);
+    const lines = [...(settingLines.length ? ['## Settings (set by him)', '', ...settingLines, ''] : []), ...(learnedLines.length ? ['## Learned', '', ...learnedLines] : [])];
     // Only sources the Wiki holds are cited (a key learned before sources were kept has none yet).
     const { sourcesHeld } = await import('../wiki/wikiSources');
     const heldMap = await sourcesHeld(clientNumber, userId, keys.map((k) => keySource(k.slice(8)))).catch(() => new Map<string, unknown>());

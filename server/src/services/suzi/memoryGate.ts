@@ -57,16 +57,17 @@ export interface Deps {
 }
 
 const SYSTEM = `You are the gate that decides what a personal assistant remembers about its user. The assistant heard one remark and offers it. Answer only JSON, with the fields in this order:
-{"is": "passing"|"task"|"request"|"rule"|"colleague_fact"|"fact", "about": "work"|"private_life", "same_matter_id": "<id of an existing item about the same person or matter>"|null, "details_agree": true|false|null, "outcome": "keep"|"merge"|"conflict"|"known"|"rule"|"request"|"drop", "shelf": "official"|"personal", "target": "<same_matter_id, for merge or conflict>"|null, "text": "<the fact as one or two clean English sentences>", "title": "<short name, personal shelf only: for a person, the person's name>", "slug": "<snake_case key, 2-5 words>", "folder": "me"|"family"|"home"|"vehicles"|"preferences"|"aims"|"people", "kind": "person"|"place"|"thing"|"note", "person": "<full name, only for colleague_fact>", "why": "<a few words>"}
+{"is": "passing"|"task"|"setting"|"request"|"rule"|"colleague_fact"|"fact", "about": "work"|"private_life", "same_matter_id": "<id of an existing item about the same person or matter>"|null, "details_agree": true|false|null, "outcome": "keep"|"merge"|"conflict"|"known"|"rule"|"request"|"drop", "shelf": "official"|"personal", "target": "<same_matter_id, for merge or conflict>"|null, "text": "<the fact as one or two clean English sentences>", "title": "<short name, personal shelf only: for a person, the person's name>", "slug": "<snake_case key, 2-5 words>", "folder": "me"|"family"|"home"|"vehicles"|"preferences"|"aims"|"people", "kind": "person"|"place"|"thing"|"note", "person": "<full name, only for colleague_fact>", "why": "<a few words>"}
 
 Step 1, "is": what kind of remark it is. Decide this from the remark alone, before looking at what is remembered.
 - passing: small talk, a command for now ("show me the emails"), something true only today, or what the assistant itself did.
 - task: a task, its deadline, its status, or a record of something done or sent.
+- setting: how one of the assistant's own settings stands (a feature turned on or off, a permission given, a voice, a wake word). The setting itself is the truth; a copy would go stale.
 - request: he wants the product to work differently or to have a feature (buttons, screens, logs, options).
 - rule: a standing instruction for how the assistant must behave or act ("always", "never", "before you ...", "when X do Y").
 - colleague_fact: only a colleague's role, team or address, as a company staff directory would hold it.
 - fact: a lasting fact or preference about him, his people or his life that will still be true and useful next month.
-Step 2, the outcome follows from "is": passing -> drop. task -> drop. request -> request. rule -> rule. colleague_fact -> known (give "person"). These five never merge, even when an existing item looks the same: existing items of those kinds are old mistakes.
+Step 2, the outcome follows from "is": passing -> drop. task -> drop. setting -> drop. request -> request. rule -> rule. colleague_fact -> known (give "person"). These six never merge, even when an existing item looks the same: existing items of those kinds are old mistakes.
 Step 3, only for "fact": look for an existing item about the same person or matter. Names are often misheard by speech, so a name spelled a little differently is the same person. Put its id in "same_matter_id".
 - none: outcome keep.
 - one exists and every detail agrees or the remark only adds detail: outcome merge. "text" is the one fact that keeps everything still true from both.
@@ -173,7 +174,7 @@ export async function runMemoryOp(clientNumber: string, userId: number, op: stri
   catch { return fail('judge_unavailable', 'the remark could not be judged now; nothing was stored'); }
   let outcome = (OUTCOMES as readonly string[]).includes(String(j?.outcome)) ? j.outcome : 'drop';
   // The kind of remark decides first: only a lasting fact may be kept, merged or set against an existing item.
-  const forced = ({ passing: 'drop', task: 'drop', request: 'request', rule: 'rule', colleague_fact: 'known' } as Record<string, typeof outcome>)[String(j?.is)];
+  const forced = ({ passing: 'drop', task: 'drop', setting: 'drop', request: 'request', rule: 'rule', colleague_fact: 'known' } as Record<string, typeof outcome>)[String(j?.is)];
   if (forced) outcome = forced;
   else if (j?.is === 'fact' && j.details_agree === false && items.some((i) => i.id === j.same_matter_id)) { outcome = 'conflict'; j.target = j.same_matter_id; }
   if (j?.about === 'private_life') j.shelf = 'personal';

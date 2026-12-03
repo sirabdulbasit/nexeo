@@ -167,7 +167,10 @@ export default function WikiPageDetail({ id: initialId, onClose }) {
  */
 /** A note's properties (emails, company, dates…), the way Obsidian shows them above the text. */
 function Properties({ values }) {
-  const rows = propertyRows(values);
+  const all = propertyRows(values);
+  // Plain properties first, then what he set himself, then what was learned; a heading where a group starts.
+  const order = [undefined, 'Settings (set by you)', 'Learned'];
+  const rows = order.flatMap((g) => all.filter((r) => r.group === g));
   if (rows.length === 0) return null;
   return (
     <div style={{
@@ -175,8 +178,9 @@ function Properties({ values }) {
       fontSize: 'var(--fs-xs)', marginBottom: 'var(--s-3)', padding: 'var(--s-2) var(--s-3)',
       border: '1px solid var(--border)', borderRadius: 'var(--r-md)',
     }}>
-      {rows.map((r) => (
+      {rows.map((r, i) => (
         <div key={r.key} style={{ display: 'contents' }}>
+          {r.group && r.group !== rows[i - 1]?.group && <div style={{ gridColumn: '1 / -1', fontWeight: 600, marginTop: i ? 8 : 0, color: 'var(--text)' }}>{r.group}</div>}
           <div style={{ color: 'var(--text-dim)' }}>{r.key}</div>
           <div style={{ color: 'var(--text)', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{r.value}{r.note && <span style={{ color: 'var(--text-dim)' }}> ({r.note})</span>}</div>
         </div>

@@ -17,7 +17,7 @@ import fs from 'fs';
 import path from 'path';
 
 import { runMemoryOp, HEARD_ONCE_DAYS, type Judgement, type Deps } from '../src/services/suzi/memoryGate';
-import { isHeardOnce } from '../src/services/suzi/suziW1';
+import { isHeardOnce, isSettingKey } from '../src/services/suzi/suziW1';
 
 const signed = { signatureVerified: true, deviceId: 'd1' };
 const NOW = new Date('2026-12-03T08:00:00Z');
@@ -115,6 +115,9 @@ describe('T70 the memory gate', () => {
     expect(k.records).toEqual({});
     const u = world({ outcome: 'known', person: 'Nobody Here', shelf: 'official', text: 'Nobody runs IT.', slug: 'nobody' });
     expect(((await u.offer('Nobody runs IT')) as any).item.outcome).toBe('kept');
+    const st = world({ is: 'setting', outcome: 'keep', shelf: 'official', text: 'Meeting notes are off.', slug: 'notes off' });
+    expect(((await st.offer('meeting notes are off')) as any).item.outcome).toBe('dropped');
+    expect(st.records).toEqual({});
     const bad = world({ outcome: 'explode' as any });
     expect(((await bad.offer('x y z')) as any).item.outcome).toBe('dropped');
   });
@@ -159,6 +162,13 @@ describe('T70 heard once never reaches a reader', () => {
     expect(isHeardOnce({ value: 'x', state: 'heard_once' })).toBe(true);
     expect(isHeardOnce({ value: 'x' })).toBe(false);
     expect(isHeardOnce(null)).toBe(false);
+  });
+  it('settings are told apart from what was learned (founder 3 Dec): own section in the note text', () => {
+    expect(['assistant.wake_phrase', 'email.signature', 'settings.voice'].every(isSettingKey)).toBe(true);
+    expect(['memory.x', 'brief.emails', 'learned.brief_order', 'speech.counts'].some(isSettingKey)).toBe(false);
+    const w1 = fs.readFileSync(path.join(__dirname, '../src/services/suzi/suziW1.ts'), 'utf8');
+    expect(w1).toMatch(/'## Settings \(set by him\)'/);
+    expect(w1).toMatch(/'## Learned'/);
   });
   const src = (f: string) => fs.readFileSync(path.join(__dirname, '../src/services/suzi', f), 'utf8');
   it('structure: profileOf and the note text skip heard_once; only the gate may set a state; packs and search skip it', () => {

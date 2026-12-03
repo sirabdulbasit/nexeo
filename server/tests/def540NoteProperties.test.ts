@@ -19,8 +19,9 @@ describe('DEF-540 a note\'s properties are readable', () => {
   });
   const by = Object.fromEntries(rows.map((r: any) => [r.key, r]));
   it('records show their value, seen-count and date', () => {
-    expect(by['profile.brief.emails']).toEqual({ key: 'profile.brief.emails', value: 'usually wants the details', note: 'seen 8× · 2026-12-03' });
-    expect(by['profile.email.signature']).toEqual({ key: 'profile.email.signature', value: 'Regards,\nSam', note: '2026-12-03' });
+    expect(by['profile.brief.emails']).toEqual({ key: 'profile.brief.emails', value: 'usually wants the details', group: 'Learned', note: 'seen 8× · 2026-12-03' });
+    expect(by['profile.email.signature']).toEqual({ key: 'profile.email.signature', value: 'Regards,\nSam', group: 'Settings (set by you)', note: '2026-12-03' });
+    expect(by.company.group).toBeUndefined();
     expect(by['profile.assistant.sleep_phrases'].value).toBe('thanks, bye');
   });
   it('plain values and lists as before; empties left out', () => {
