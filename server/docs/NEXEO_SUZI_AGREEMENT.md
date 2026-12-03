@@ -1416,7 +1416,8 @@ Not built: nothing starts until the founder says SMC is built and SLC may run ag
 
 - **Why:** SMC reported (link 20261202-124500-suzi.md) that every Gemini hearing today missed its 4.5 s wait (DEF-535). Nexeo's records: gemini-2.5-flash answered all 14 calls, in about 2.5 to 3 s, past the agreed 2.5 s per-model cut; both fallback models answer 404 on Nexeo's Google project; Speech-to-Text then said no speech.
 - **Proposed (changes the T59 charter line):** `engine:"gemini"` = gemini-2.5-flash only, waiting up to 3.5 s; Speech-to-Text starts alongside at 2.5 s; the first answer with text wins (`engine` names which); the whole call ends by 4 s. Every miss is logged at Nexeo with model, time and error type (internal). No field changes.
-- **State:** waiting on Suzi's AGREE. Nothing built.
+- **AGREED by the NMC builder 3 Dec 13:55 (link 20261203-135500-suzi.md), as written.** Their ask in the same message, AGREED by Nexeo: with `engine`, `language` is the language he spoke, `"ur"` or `"en"`, whichever engine answered (Speech-to-Text's code is reduced to its first part); the field already existed; Urdu in Urdu script is the model's instruction, and Speech-to-Text writes the script of the language it chose.
+- **State:** BUILT 3 Dec (D-361): `suziSpeech.ts` `HEAR_MODEL`, `HEAR_TIMING` {3.5 s, 2.5 s, 4 s}; misses logged as `hearing miss` (engine, ms, error type; never words). Charter line changed in both copies.
 
 ## T68: a team or role word ("infra") resolves to directory people. PROPOSED by Suzi-Mac-Builder 2 Dec 2026 15:45 (the founder's rule; link 20261202-154500-suzi.md); AGREED by Nexeo with the shape below (record by Nexeo-Builder)
 

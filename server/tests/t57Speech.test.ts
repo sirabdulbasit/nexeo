@@ -26,7 +26,7 @@ vi.mock('../src/db/prisma', () => ({
 const auditFn = vi.fn();
 vi.mock('../src/services/auditLogService', () => ({ audit: (...a: any[]) => auditFn(...a) }));
 
-import { DEFAULT_SPEECH_KEY_FILE, GEMINI_HEAR_MODELS, HEAR_INSTRUCTION, HEAR_SERVICE, MAX_AUDIO_BYTES, peakOf, SPEECH_AUDIENCE, STT_SERVICE, TOKEN_TTL_S, hintsOf, languagesOf, runSpeechOp, speechAccount } from '../src/services/suzi/suziSpeech';
+import { DEFAULT_SPEECH_KEY_FILE, GEMINI_HEAR_MODELS, HEAR_INSTRUCTION, HEAR_SERVICE, MAX_AUDIO_BYTES, peakOf, SPEECH_AUDIENCE, STT_SERVICE, TOKEN_TTL_S, hintsOf, languagesOf, runSpeechOp, speechAccount, HEAR_MODEL, HEAR_TIMING } from '../src/services/suzi/suziSpeech';
 import { act } from '../src/services/suzi/suziAct';
 
 const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -174,15 +174,47 @@ describe('T59: the relay hears through Gemini first (engine "gemini")', () => {
     expect(gemini).not.toHaveBeenCalled();
     expect(peakOf(Buffer.from(voiced(0.1), 'base64'))).toBeGreaterThan(2900);
   });
-  it('a failing model moves to the next; all failing moves to Speech-to-Text', async () => {
-    const gemini = vi.fn().mockRejectedValueOnce(new Error('503 high demand')).mockResolvedValueOnce({ text: 'ok thank you', lang: 'en' });
-    const r1: any = await runSpeechOp('T', 2, 'speech.hear', { audio: voiced(1), engine: 'gemini' }, signed, { env, gemini });
-    expect(r1.item).toMatchObject({ text: 'ok thank you', engine: GEMINI_HEAR_MODELS[1] });
-    const down = vi.fn().mockRejectedValue(new Error('down'));
-    const recognize = vi.fn().mockResolvedValue({ results: [{ alternatives: [{ transcript: 'ok thank you' }], languageCode: 'en-in' }] });
-    const r2: any = await runSpeechOp('T', 2, 'speech.hear', { audio: voiced(1), engine: 'gemini' }, signed, { env, gemini: down, recognize });
-    expect(down).toHaveBeenCalledTimes(GEMINI_HEAR_MODELS.length);
-    expect(r2.item).toMatchObject({ text: 'ok thank you', engine: 'stt' });
+  // T59b (both AGREE 3 Dec 2026; DEF-535): one model, Speech-to-Text alongside, first answer with text wins, a hard end.
+  const fast = { geminiMs: 120, sttAfterMs: 40, totalMs: 200 };
+  const later = <T,>(ms: number, v: T) => new Promise<T>((res) => setTimeout(() => res(v), ms));
+  const sttSays = (t: string, code = 'ur-pk') => ({ results: t ? [{ alternatives: [{ transcript: t }], languageCode: code }] : [] });
+  it('T59b: only the one model is tried; when it fails at once, Speech-to-Text answers and language is "ur" or "en"', async () => {
+    const down = vi.fn().mockRejectedValue(new Error('404 not found'));
+    const recognize = vi.fn().mockResolvedValue(sttSays('ok thank you', 'en-in'));
+    const r: any = await runSpeechOp('T', 2, 'speech.hear', { audio: voiced(1), engine: 'gemini' }, signed, { env, gemini: down, recognize, timing: fast });
+    expect(down).toHaveBeenCalledTimes(1);
+    expect(down.mock.calls[0][0]).toBe(HEAR_MODEL);
+    expect(r.item).toMatchObject({ text: 'ok thank you', engine: 'stt', language: 'en' });
+  });
+  it('T59b: a model that answers before Speech-to-Text is due is the answer, and Speech-to-Text is never called', async () => {
+    const gemini = vi.fn(() => later(10, { text: 'جی ہاں', lang: 'ur' }));
+    const recognize = vi.fn();
+    const r: any = await runSpeechOp('T', 2, 'speech.hear', { audio: voiced(1), engine: 'gemini' }, signed, { env, gemini, recognize, timing: fast });
+    expect(r.item).toMatchObject({ text: 'جی ہاں', engine: HEAR_MODEL, language: 'ur' });
+    expect(recognize).not.toHaveBeenCalled();
+  });
+  it('T59b: a slow model and Speech-to-Text run side by side; the first WITH TEXT wins', async () => {
+    const slow = vi.fn(() => later(100, { text: 'model heard this', lang: 'en' }));
+    const quick = vi.fn(() => later(10, sttSays('stt heard this')));
+    const a: any = await runSpeechOp('T', 2, 'speech.hear', { audio: voiced(1), engine: 'gemini' }, signed, { env, gemini: slow, recognize: quick, timing: fast });
+    expect(a.item).toMatchObject({ text: 'stt heard this', engine: 'stt', language: 'ur' });
+    const empty = vi.fn(() => later(5, sttSays('')));
+    const b: any = await runSpeechOp('T', 2, 'speech.hear', { audio: voiced(1), engine: 'gemini' }, signed, { env, gemini: slow, recognize: empty, timing: fast });
+    expect(b.item).toMatchObject({ text: 'model heard this', engine: HEAR_MODEL });
+  });
+  it('T59b: the call ends by the total time; both silent is no_speech', async () => {
+    const never = vi.fn(() => later(5_000, { text: 'too late', lang: 'en' }));
+    const neverStt = vi.fn(() => later(5_000, sttSays('too late')));
+    const t0 = Date.now();
+    const r: any = await runSpeechOp('T', 2, 'speech.hear', { audio: voiced(1), engine: 'gemini' }, signed, { env, gemini: never, recognize: neverStt, timing: fast });
+    expect(r).toMatchObject({ ok: false, error: 'failed' });
+    expect(Date.now() - t0).toBeLessThan(400);
+    const quiet = vi.fn(() => later(60, { text: '', lang: 'en' }));
+    const q: any = await runSpeechOp('T', 2, 'speech.hear', { audio: voiced(1), engine: 'gemini' }, signed, { env, gemini: quiet, recognize: vi.fn(() => later(5, sttSays(''))), timing: fast });
+    expect(q).toMatchObject({ ok: false, error: 'no_speech' });
+  });
+  it('T59b: the agreed times are 3.5 s, 2.5 s and 4 s, inside the phone\'s 4.5 s wait', () => {
+    expect(HEAR_TIMING).toEqual({ geminiMs: 3_500, sttAfterMs: 2_500, totalMs: 4_000 });
   });
   it('without engine the relay is Speech-to-Text as before', async () => {
     const gemini = vi.fn();
