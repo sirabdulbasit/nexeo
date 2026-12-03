@@ -55,18 +55,13 @@ const programScripts = (p: ts.ParsedCommandLine) =>
 // them wrong twice: the first scan saw only the Prisma model API and missed raw
 // SQL, the second added raw SQL and still missed service-mediated writes.
 
-const TIER_1_ACTION_REGISTRY = [
-  '_smoke_undo', 'chaosDrill', 'smokeMcp', 'smokeNewSystems', 'smokeNextSession',
-];
+const TIER_1_ACTION_REGISTRY = ['chaosDrill'];
 const TIER_2_BRAIN_ANSWER_PATH = [
   'brainChatBattery', 'brainChatRegressionBattery', 'nexeoCapabilityBenchmark',
-  'verifyGuruFix', 'smokeBatch2', 'smokeBrainOverWa', 'smokeBrainRetryLoop',
-  'smokeGru', 'smokeLiveSnapshots', 'smokeVectorRetrieval',
+  'verifyGuruFix',
 ];
-const TIER_3_OUTBOUND_MESSAGING = [
-  'smokeBrainOutbound', 'smokeBrainPromptDelegateeEmail', 'smokeBrainPromptProducer',
-  'smokeBrainPromptQueue', 'smokeBrainPromptReplyFlow', 'smokeWhatsappVoiceCall',
-];
+// Emptied 2026-12-03: its six smoke scripts were removed (SIMPLIFICATION_PLAN.md, step 3).
+const TIER_3_OUTBOUND_MESSAGING: string[] = [];
 /**
  * Reaches a production write. MEASURED by guard 9 through the import closure,
  * not asserted by hand — two rounds of hand-labelling produced two rounds of
@@ -75,19 +70,15 @@ const TIER_3_OUTBOUND_MESSAGING = [
  */
 const TIER_4_PRODUCTION_WRITES = [
   'cleanupBatterySeeds', 'draftTestWaToBasit', 'seedGoldenDataset',
-  'smokeOpsManualRetrieval', 'smokeRetrievalFeedback', 'smokeRiskRadarV2',
-  'smokeUserPromptOverlay',
   // LEARN-002 (2026-09-07): the nightly's LEARN phase. Reaches
   // prisma.governedBrainMemory.update through sweepQualifyingMemories, so guard 9
   // computes it into this tier — activating a memory changes what Brain says.
   'nexeoLearnSweep',
   // direct raw SQL (first correction):
-  'loadTestFeed', 'smokeInstructionVeto', 'smokeMeetingDigest', 'smokeWaDailyLimit',
+  'loadTestFeed',
   // service-mediated writes (second correction) — e.g. scribeBackfillEmails ->
   // backfillUserScribe -> prisma.wikiPage.create:
   'diagnoseAttention', 'probeTasks', 'scribeBackfillEmails',
-  'smokeBrainIntelligence', 'smokeCommitments', 'smokeCriticality',
-  'smokeFeedback', 'smokeInstructions',
   // Brain Wiki (2026-11-12): rebuilds one user's notes through wikiStore.writeNote.
   'wikiRebuild',
 ];
@@ -110,10 +101,8 @@ const UNTRIAGED_STILL_EMITTED = [
   // Wiki standard structure (2026-11-25): one-off, repeat-safe; lands integration rows as Wiki sources.
   'wikiLandIntegrationSources',
   'applyPendingMigrations', 'auditHardcodedBrainReplies', 'auditPerModelTenantScope',
-  'auditTenantScopedQueries', 'backfillAttachments', 'backfillBasitGmail30d',
-  'backfillConceptPages', 'backfillDevanagariToUrdu', 'backfillEmailBodies',
-  'backfillEmailThreadIds', 'backfillEntityLinks', 'backfillFeedEventAt',
-  'backfillOpenItemDelegationStatus', 'backfillPersons', 'backfillSenderWiki',
+  'auditTenantScopedQueries', 'backfillDevanagariToUrdu',
+  'backfillOpenItemDelegationStatus',
   'backfillTodayGmail', 'backfillWikiEmbeddings',
   'brainBasitCheck', 'brainTranscriptReplay', 'calibrateResponseJudge',
   'cleanupDuplicateOpenItems', 'cleanupJunkContacts', 'cleanupLegacyHaseebOSContent',
@@ -133,13 +122,13 @@ const UNTRIAGED_STILL_EMITTED = [
 const RUNTIME_REACHABLE = ['seedActionDefinitions'];
 
 describe('operator-script parity — resolved programs, not config text', () => {
-  it('1 · inventory is 43 across five tiers, no duplicates', () => {
-    expect(INVENTORY.length).toBe(43);
-    expect(new Set(INVENTORY).size).toBe(43);
-    expect(TIER_1_ACTION_REGISTRY.length).toBe(5);
-    expect(TIER_2_BRAIN_ANSWER_PATH.length).toBe(10);
-    expect(TIER_3_OUTBOUND_MESSAGING.length).toBe(6);
-    expect(TIER_4_PRODUCTION_WRITES.length).toBe(21);
+  it('1 · inventory is 15 across five tiers (43 before the 2026-12-03 prune of 28 smoke scripts), no duplicates', () => {
+    expect(INVENTORY.length).toBe(15);
+    expect(new Set(INVENTORY).size).toBe(15);
+    expect(TIER_1_ACTION_REGISTRY.length).toBe(1);
+    expect(TIER_2_BRAIN_ANSWER_PATH.length).toBe(4);
+    expect(TIER_3_OUTBOUND_MESSAGING.length).toBe(0);
+    expect(TIER_4_PRODUCTION_WRITES.length).toBe(9);
     expect(TIER_5_NO_WRITE_REACHABLE.length).toBe(1);
   });
 

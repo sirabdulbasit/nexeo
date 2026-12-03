@@ -101,6 +101,50 @@ Raw results (scratchpad, this session): `simplify_screens_server.json`, `simplif
   loaded these files. Still open from these steps: the `config` zod schema, `transfer_to_agent`,
   the 29 smoke scripts (needs `operatorScriptParity.test.ts` + `tsconfig.build.json` re-tiered),
   the May backfills, `pubsubHandler` (waits on the fleet routes), routes and jobs with timers.
+- **Prune, 2026-12-03 ~09:30 PKT (owner: "perform pruning of Nexeo ... remove unnecessary or obsoleted, but always be safe";
+  no deploy, no runtime change).** Method: import-reachability scan from `server.ts`, tests and scripts
+  (823 source files, 705 loaded by the running server), a client scan from `main.jsx` (88 files, 86 loaded),
+  then a name search across the repo, cron, systemd, pm2, `/opt/nexeo` and the skills for every candidate.
+  Removed 45 tracked files (all in git history):
+  - 28 smoke scripts in `src/scripts` (`smoke*` and `_smoke_undo`; `smokeTenantIsolation` stays, `def085` and
+    the raw-query guard name it). None was ever in `dist` (all were in the build exclude list).
+    `tsconfig.build.json` and `operatorScriptParity.test.ts` re-tiered: inventory 43 → 15.
+  - 9 one-off May backfills: `backfillAttachments`, `backfillBasitGmail30d`, `backfillConceptPages`,
+    `backfillEmailBodies`, `backfillEmailThreadIds`, `backfillEntityLinks`, `backfillFeedEventAt`,
+    `backfillPersons`, `backfillSenderWiki` (the script; the service `senderWikiBackfill.ts` is live and stays).
+    Kept: the two `def129` reads, `backfillItemEntityLink.ts`, `backfillWikiEmbeddings`, and
+    `backfillTodayGmail` / `backfillDevanagariToUrdu` (named in runtime comments).
+  - `middleware/pubsubHandler.ts` (nothing imports it), `client/src/pages/SteeringWheelPage.css` (nothing imports it).
+  - Three April test runners for the removed `/api/chat`: `tests/quick_test_runner.js`,
+    `tests/sub_agent_test_runner.js`, `tests/run_query_tests.sh`.
+  - Root one-off reports nothing cites: `Self_Pruning_Codex.md`, `Self_Pruning_grok.md` (31 Aug reviews),
+    `product_size.md` (2 Sep measurement).
+  Verified after the last edit: `tsc --noEmit` clean; vitest 553 files passed, 7 skipped, 0 failed
+  (6005 tests passed); `git diff --check` clean. The stale copies of the 9 backfills stay in the immutable
+  `dist/scripts` until the next full build; nothing calls them.
+  **Found, not removed (each needs the owner or a deploy):**
+  - Never loaded by the server, kept because the owner listed them under B or they are WhatsApp/delegation (held):
+    `jobs/openItemFollowUpJob.ts`, `jobs/delegationFollowUpJob.ts` with `smartChaseService.ts` and `sentRecord.ts`,
+    `openItems/delegateeFollowupWorker.ts`, `openItems/followupWorker.ts`, `brainPrompts/delegateeEmailProducer.ts`,
+    `whatsapp/expectedExternalReplyService.ts`, `jobs/gmailFeedPoller.ts` (only `kickGmailPoll` and one test).
+  - Approved in A, still present (a test edit each): `services/actionExecutionService.ts` + `config/featureFlags.ts`
+    (ADK flags), `schemas/config.ts`. `vendor/ai-integration` has 8 unloaded files; it is a vendored copy, left whole.
+  - **Build Pulse**: `routes/orchestratorPulseRoutes.ts` and `OrchestratorPulsePanel.jsx` still run
+    `scripts/orchestrator/pulse.py`, and the "heal now" button still starts `heal-now.sh` of the retired
+    pipeline (last state write 3 Nov). Removing the route and panel (a deploy) frees all of `scripts/orchestrator`
+    (30 files, 520 KB) except what the benchmark scripts read.
+  - `tmcai-agents` (owner: RETIRE, 3 Nov) is still online in pm2, and its error log was written on 3 Dec:
+    not idle-silent, so it was not stopped. No server file names its address.
+  - Untracked leftovers, not in git, so not recoverable once deleted: `server/.env.bak-20260722`,
+    `server/.env.bak-20260731-133216`, `server/package*.prod-backup-20260717`, root `orchestrator/` (636 KB of
+    test caches), `product_size_codex.md`, `product_size_grok.md`, `Brain Evolution2.jpeg` (3 MB), `GOS/` (13 MB,
+    not Nexeo), git worktrees `/var/www/nexeo-audit`, `/var/www/nexeo-cmp-a`, `.claude/worktrees/agent-aab…` (25 MB).
+  - Unreferenced but possibly wanted: `server/seed-connectors.js`, `deploy-server.sh`, `Dockerfile`,
+    `docker-compose.yml`, `infra/`, `scripts/populate-gcp-secrets.sh` (the April GCP deploy path),
+    `server/tenant-audit-2026-05-21.md`, `RECOVERY.md`, `Changes_Made.md` (311 KB, closed, cited by AGENTS.md).
+  - **Wiki** (read-only check, nothing changed): the daily upkeep (`wikiUpkeep.ts`) ran every day 29 Nov to 3 Dec.
+    `wiki_pages` holds 21,736 rows: 4,272 new notes and 17,464 old pages (the §6b retirement in
+    `Wiki-Knowledge.md`, which archives a page type only after its readers moved). No Wiki row was deleted.
 - **Next:**
   - step 2 (server removals, plus retiring `tmcai-agents`)
   - step 3 (jobs and scripts)

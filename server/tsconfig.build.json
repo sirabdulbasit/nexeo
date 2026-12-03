@@ -34,11 +34,7 @@
     // === TIER 1 — executes real actions through the action registry (5) ===
     // registerAllHandlers / executeViaRegistry: running these performs the
     // action for real, against real rows.
-    "src/scripts/_smoke_undo.ts",
     "src/scripts/chaosDrill.ts",
-    "src/scripts/smokeMcp.ts",
-    "src/scripts/smokeNewSystems.ts",
-    "src/scripts/smokeNextSession.ts",
 
     // === TIER 2 — drives the real Brain answer path (10) ===
     // answerAsBrain / runBrainTurn against the live tenant.
@@ -49,22 +45,10 @@
     "src/scripts/brainChatRegressionBattery.ts",
     "src/scripts/nexeoCapabilityBenchmark.ts",
     "src/scripts/verifyGuruFix.ts",
-    "src/scripts/smokeBatch2.ts",
-    "src/scripts/smokeBrainOverWa.ts",
-    "src/scripts/smokeBrainRetryLoop.ts",
-    "src/scripts/smokeGru.ts",
-    "src/scripts/smokeLiveSnapshots.ts",
-    "src/scripts/smokeVectorRetrieval.ts",
 
     // === TIER 3 — reaches the outbound messaging path (6) ===
     // brainContactsUser / sendNextPrompt / scheduleStarCadence / notifyOwner:
     // these can put a message in front of a real recipient.
-    "src/scripts/smokeBrainOutbound.ts",
-    "src/scripts/smokeBrainPromptDelegateeEmail.ts",
-    "src/scripts/smokeBrainPromptProducer.ts",
-    "src/scripts/smokeBrainPromptQueue.ts",
-    "src/scripts/smokeBrainPromptReplyFlow.ts",
-    "src/scripts/smokeWhatsappVoiceCall.ts",
 
     // === TIER 4 — reaches a production write (21) ===
     // MEASURED, not hand-labelled: guard 9 of tests/operatorScriptParity.test.ts
@@ -77,10 +61,6 @@
     "src/scripts/draftTestWaToBasit.ts",     // plants a one-click WhatsApp draft
                                              // to the owner's live number
     "src/scripts/seedGoldenDataset.ts",
-    "src/scripts/smokeOpsManualRetrieval.ts",
-    "src/scripts/smokeRetrievalFeedback.ts",
-    "src/scripts/smokeRiskRadarV2.ts",
-    "src/scripts/smokeUserPromptOverlay.ts",
     "src/scripts/nexeoLearnSweep.ts",        // LEARN-002: the nightly's LEARN phase,
                                              // run from SOURCE via ts-node, so it has
                                              // no reason to sit in the deployed dist.
@@ -88,19 +68,11 @@
                                              // activating a memory changes replies.
     // direct raw SQL:
     "src/scripts/loadTestFeed.ts",           // $executeRaw`DELETE FROM feed_events …`
-    "src/scripts/smokeInstructionVeto.ts",   // $executeRawUnsafe × 1
-    "src/scripts/smokeMeetingDigest.ts",     // $executeRawUnsafe × 2
-    "src/scripts/smokeWaDailyLimit.ts",      // $executeRawUnsafe × 5
     // service-mediated writes, reached through the import closure — e.g.
     // scribeBackfillEmails -> backfillUserScribe -> prisma.wikiPage.create:
     "src/scripts/diagnoseAttention.ts",
     "src/scripts/probeTasks.ts",
     "src/scripts/scribeBackfillEmails.ts",
-    "src/scripts/smokeBrainIntelligence.ts",
-    "src/scripts/smokeCommitments.ts",
-    "src/scripts/smokeCriticality.ts",
-    "src/scripts/smokeFeedback.ts",
-    "src/scripts/smokeInstructions.ts",
     "src/scripts/wikiRebuild.ts",            // Brain Wiki: rebuilds one user's notes,
                                              // run from SOURCE via tsx. Reaches
                                              // wikiStore.writeNote -> wikiPage.create.
