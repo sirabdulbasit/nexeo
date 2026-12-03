@@ -107,7 +107,8 @@ export class ExternalKnowledgeRefused extends Error {
 export function sourceStaysInNexeo(input: { kind: string; externalId?: string | null; details?: Record<string, unknown> | null }): boolean {
   if (input.kind !== 'record') return false;
   const d = input.details ?? {};
-  if (d.type === 'identity' || d.type === 'profile' || d.type === 'place') return true;
+  // T71 (3 Dec 2026): a device's sealing key and the AI key sealed for it are his, like his prints: they stay in Nexeo.
+  if (d.type === 'identity' || d.type === 'profile' || d.type === 'place' || d.type === 'device_key') return true;
   return typeof d.store === 'string' && LEARNED_STORES.has(d.store);
 }
 

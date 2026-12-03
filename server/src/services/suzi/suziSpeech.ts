@@ -125,6 +125,19 @@ async function recordSeconds(clientNumber: string, userId: number, seconds: numb
   void requests; // counted by the audit line; the record keeps seconds (what Google bills)
 }
 
+/** T71: characters a device sent to Text-to-Speech. Priced at the Chirp 3 HD voice rate (an estimate: the invoice is the truth). */
+export const TTS_USD_PER_CHAR = 30 / 1_000_000;
+export const TTS_SERVICE = 'google_tts_chars';
+async function recordChars(clientNumber: string, userId: number, chars: number, today: string, deviceId: string | null, sourceKey: string): Promise<void> {
+  await prisma.$executeRawUnsafe(
+    `INSERT INTO consumption_events (client_number, user_id, part, service, unit, units, est_usd, measured, day, device_id, source_key)
+     VALUES ($1, $2, 'device', $3, 'chars', $4, $5, true, $6::date, $7, $8)
+     ON CONFLICT (client_number, source_key) DO NOTHING`,
+    clientNumber, userId, TTS_SERVICE, chars, chars * TTS_USD_PER_CHAR, today,
+    deviceId ? deviceId.slice(0, 60) : null, sourceKey.slice(0, 260),
+  );
+}
+
 /** A language code like ur-PK or en-US; at most 4, the first is the main one. Defaults to his three, English (India)
  *  first: tested live 28 Nov with the speech pass, en-IN main gives his English word for word and his Urdu in Roman
  *  letters ("Mujhe cal ki meeting ka batao"); ur-PK main writes his English in Urdu script ("اوکے تھینک یو"). */
@@ -204,7 +217,12 @@ export async function runSpeechOp(clientNumber: string, userId: number, op: stri
     if (!Number.isFinite(seconds) || seconds < 0 || seconds > 86_400) return fail('bad_seconds', 'seconds is 0 to 86400');
     const key = String(gate.idempotencyKey ?? '').trim();
     if (!key) return fail('bad_idempotency_key');
+    // T71 (both AGREE 3 Dec): the devices now speak through Google themselves, so they also report the characters
+    // they sent to Text-to-Speech. Numbers only; safe to resend by the same idempotency_key.
+    const chars = a.chars === undefined ? 0 : Number(a.chars);
+    if (!Number.isFinite(chars) || chars < 0 || chars > 5_000_000) return fail('bad_chars', 'chars is 0 to 5000000');
     await recordSeconds(clientNumber, userId, Math.round(seconds * 1000) / 1000, requests, today, deviceId, `stt:${userId}:${key}`);
+    if (chars > 0) await recordChars(clientNumber, userId, Math.floor(chars), today, deviceId, `tts:${userId}:${key}`);
     const used = await monthSeconds(clientNumber, userId, today);
     const cap = monthlyCapSeconds(env);
     return { ok: true, item: { month_seconds: Math.round(used), quota_left_s: cap === null ? 0 : Math.max(0, Math.floor(cap - used)), quota_full_s: cap ?? 0 } };

@@ -26,7 +26,7 @@ vi.mock('../src/db/prisma', () => ({
 const auditFn = vi.fn();
 vi.mock('../src/services/auditLogService', () => ({ audit: (...a: any[]) => auditFn(...a) }));
 
-import { DEFAULT_SPEECH_KEY_FILE, GEMINI_HEAR_MODELS, HEAR_INSTRUCTION, HEAR_SERVICE, MAX_AUDIO_BYTES, peakOf, SPEECH_AUDIENCE, STT_SERVICE, TOKEN_TTL_S, hintsOf, languagesOf, runSpeechOp, speechAccount, HEAR_MODEL, HEAR_TIMING } from '../src/services/suzi/suziSpeech';
+import { DEFAULT_SPEECH_KEY_FILE, GEMINI_HEAR_MODELS, HEAR_INSTRUCTION, HEAR_SERVICE, MAX_AUDIO_BYTES, peakOf, SPEECH_AUDIENCE, STT_SERVICE, TOKEN_TTL_S, hintsOf, languagesOf, runSpeechOp, speechAccount, HEAR_MODEL, HEAR_TIMING, TTS_SERVICE, TTS_USD_PER_CHAR } from '../src/services/suzi/suziSpeech';
 import { act } from '../src/services/suzi/suziAct';
 
 const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -100,6 +100,18 @@ describe('usage', () => {
     expect(args[0]).toContain('ON CONFLICT (client_number, source_key) DO NOTHING');
     expect(args.slice(1)).toEqual(['T', 2, STT_SERVICE, 3.2, expect.any(Number), '2026-11-28', 'dev-1', 'stt:2:k-1']);
     expect(query.mock.calls[0].slice(1)).toEqual(['T', 2, STT_SERVICE, '2026-11-28', HEAR_SERVICE]);
+  });
+  it('T71: chars sent to Text-to-Speech are counted beside the seconds, under their own service; none means no row', async () => {
+    await runSpeechOp('T', 2, 'speech.used', { seconds: 2, requests: 1, chars: 120 }, signed, { env });
+    expect(exec).toHaveBeenCalledTimes(2);
+    expect(exec.mock.calls[1][0]).toContain("'chars'");
+    expect(exec.mock.calls[1].slice(1)).toEqual(['T', 2, TTS_SERVICE, 120, 120 * TTS_USD_PER_CHAR, '2026-11-28', 'dev-1', 'tts:2:k-1']);
+    exec.mockClear();
+    await runSpeechOp('T', 2, 'speech.used', { seconds: 0, chars: 0 }, signed, { env });
+    expect(exec).toHaveBeenCalledTimes(1);
+    exec.mockClear();
+    expect(await runSpeechOp('T', 2, 'speech.used', { seconds: 1, chars: -5 }, signed, { env })).toMatchObject({ ok: false, error: 'bad_chars' });
+    expect(exec).not.toHaveBeenCalled();
   });
   it('bad seconds are refused and nothing is counted', async () => {
     expect(await runSpeechOp('T', 2, 'speech.used', { seconds: -1 }, signed, { env })).toMatchObject({ ok: false, error: 'bad_seconds' });

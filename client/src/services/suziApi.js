@@ -34,3 +34,20 @@ export async function installerLink(os) {
   const { data } = await api.post(`${BASE}/installers/${encodeURIComponent(os)}/link`);
   return data; // { url, expiresAt }
 }
+
+// Link T71 (founder 3 Dec): a start key for a new phone. One use, 10 minutes, shown once as text and a code to scan.
+export async function createStartKey() {
+  const { data } = await api.post(`${BASE}/start-key`);
+  return data; // { startKey, expiresAt, serverUrl, startLink, qr }
+}
+
+// T71: the speech keys this client's apps use directly with Google. Status only; a key is never sent back.
+export async function getSpeechKeys() {
+  const { data } = await api.get(`${BASE}/speech-keys`);
+  return data; // { keys: { stt|tts|chirp: { set, source, ends } }, canEdit }
+}
+
+export async function saveSpeechKeys(body) {
+  const { data } = await api.put(`${BASE}/speech-keys`, body);
+  return data;
+}

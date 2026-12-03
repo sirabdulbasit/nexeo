@@ -99,6 +99,24 @@ async function call(method: 'GET' | 'POST', path: string, body?: unknown): Promi
   return data;
 }
 
+/**
+ * Link T71 (founder 3 Dec 2026: "NMC should be plug n play with using key generated from Nexeo"). A start key for THIS
+ * person: one use, 10 minutes (the gateway's connect key, kept there as a hash only). The app redeems it at
+ * `POST /v1/pair/redeem` with its own public key and becomes a device of this user. This is the one moment it is shown.
+ */
+export interface SuziStartKey { startKey: string; expiresAt: string; serverUrl: string; startLink: string }
+export async function createStartKey(owner: SuziOwner): Promise<SuziStartKey> {
+  const data = await call('POST', '/admin/connect-keys', {
+    user_id: String(owner.userId), tenant_id: owner.clientNumber, user_name: owner.displayName, created_by: 'nexeo-web',
+  });
+  if (typeof data?.key !== 'string' || typeof data?.expires_at !== 'string' || !/^https?:\/\/[^\s]+$/.test(String(data?.server_url ?? ''))) {
+    throw new SuziGatewayError('Suzi server returned an unexpected answer', 502);
+  }
+  const serverUrl = String(data.server_url).replace(/\/+$/, '');
+  log.info('suzi start key issued', { userId: owner.userId, clientNumber: owner.clientNumber });
+  return { startKey: data.key, expiresAt: data.expires_at, serverUrl, startLink: `nexeo://start?server=${encodeURIComponent(serverUrl)}&key=${encodeURIComponent(data.key)}` };
+}
+
 /** 'never' = the key works until it is disconnected (DEF-373, owner 10-31). */
 export const SUZI_KEY_VALIDITY_DAYS = [7, 30, 90, 'never'] as const;
 export type SuziKeyValidity = (typeof SUZI_KEY_VALIDITY_DAYS)[number];

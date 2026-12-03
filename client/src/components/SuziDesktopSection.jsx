@@ -3,7 +3,7 @@
 // computers using your keys. Lives in Settings → Suzi Apps (renamed from "Suzi desktop", founder 27 Nov, T54).
 import { useEffect, useState } from 'react';
 import { InlineConfirm, formatPkt } from '../pages/admin/integrations/integrationUi';
-import { createApiKey, disconnectDevice, errorText, installerLink, listDevices, listInstallers } from '../services/suziApi';
+import { createApiKey, createStartKey, disconnectDevice, errorText, getSpeechKeys, installerLink, listDevices, listInstallers, saveSpeechKeys } from '../services/suziApi';
 import { useAuth } from '../context/AuthContext';
 
 // Link T30: which installer fits this visitor's computer; both are always shown.
@@ -136,6 +136,9 @@ export default function SuziDesktopSection() {
         {msg && <div style={{ fontSize: 12, color: msg.ok ? 'var(--s-4ade80)' : 'var(--s-fca5a5)', marginTop: 8 }}>{msg.text}</div>}
       </section>
 
+      <AddPhone onAdded={load} />
+      <SpeechKeys />
+
       <section className="settings-section">
         <h2>Your keys and computers</h2>
         {devices === null && <div style={{ fontSize: 12, color: 'var(--n-999999)' }}>Loading…</div>}
@@ -173,6 +176,99 @@ export default function SuziDesktopSection() {
         )}
       </section>
     </>
+  );
+}
+
+// Link T71 (founder 3 Dec: "NMC should be plug n play with using key generated from Nexeo"). One start key: one use,
+// 10 minutes. The phone scans the code or takes the text, then only asks for face and voice.
+function AddPhone({ onAdded }) {
+  const [key, setKey] = useState(null); // { startKey, expiresAt, serverUrl, startLink, qr }
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const make = async () => {
+    setBusy(true); setErr(null); setCopied(false);
+    try { setKey(await createStartKey()); } catch (e) { setErr(errorText(e)); } finally { setBusy(false); }
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(key.startKey); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+    catch { setErr('Clipboard blocked. Select the key and copy it by hand.'); }
+  };
+  return (
+    <section className="settings-section">
+      <h2>Add a phone</h2>
+      <p style={{ fontSize: 12, color: 'var(--n-666666)', marginTop: -4, marginBottom: 10 }}>
+        Make a start key, then scan the code with Nexeo-Mobile or type the key into it. The phone sets itself up and only asks
+        for your face and voice. The key works once and for 10 minutes.
+      </p>
+      <button className="settings-btn" onClick={make} disabled={busy}>
+        {busy ? <><span className="btn-spinner" /> Making…</> : key ? 'Make another start key' : 'Make a start key'}
+      </button>
+      {key && (
+        <div style={{ marginTop: 14, display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          {key.qr && <img src={key.qr} alt="Start key code to scan" width={180} height={180} style={{ background: '#fff', padding: 6, borderRadius: 6 }} />}
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 12, color: 'var(--s-f59e0b)', marginBottom: 8 }}>Shown only this once. Valid until {formatPkt(key.expiresAt)}.</div>
+            <div style={{ fontFamily: 'monospace', fontSize: 18, letterSpacing: 1, marginBottom: 8, wordBreak: 'break-all' }}>{key.startKey}</div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button className="settings-btn" onClick={copy}>{copied ? 'Copied' : 'Copy key'}</button>
+              <button className="settings-btn" onClick={onAdded}>I have used it: refresh the list</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {err && <div style={{ fontSize: 12, color: 'var(--s-fca5a5)', marginTop: 8 }}>{err}</div>}
+    </section>
+  );
+}
+
+// T71 (founder 3 Dec): Speech-to-Text, Text-to-Speech and Chirp keys are held on the apps, which talk to Google
+// directly. Here an admin sees what is set and can give the client its own keys. A key is never shown again.
+const SPEECH = [['stt', 'Speech-to-Text'], ['tts', 'Text-to-Speech'], ['chirp', 'Chirp']];
+function SpeechKeys() {
+  const [st, setSt] = useState(null); // { keys, canEdit }
+  const [form, setForm] = useState({ stt: '', tts: '', chirp: '' });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  useEffect(() => { getSpeechKeys().then(setSt).catch((e) => setMsg({ ok: false, text: errorText(e) })); }, []);
+  const save = async (body, done) => {
+    setBusy(true); setMsg(null);
+    try { setSt(await saveSpeechKeys(body)); setForm({ stt: '', tts: '', chirp: '' }); setMsg({ ok: true, text: done }); }
+    catch (e) { setMsg({ ok: false, text: errorText(e) }); } finally { setBusy(false); }
+  };
+  if (!st) return msg ? <section className="settings-section"><h2>Speech keys</h2><div style={{ fontSize: 12, color: 'var(--s-fca5a5)' }}>{msg.text}</div></section> : null;
+  const typed = Object.fromEntries(Object.entries(form).filter(([, v]) => v.trim()));
+  return (
+    <section className="settings-section">
+      <h2>Speech keys</h2>
+      <p style={{ fontSize: 12, color: 'var(--n-666666)', marginTop: -4, marginBottom: 10 }}>
+        The laptop and phone apps use these keys to reach Google directly. No speech passes through Nexeo.
+      </p>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {SPEECH.map(([k, name]) => {
+          const s = st.keys?.[k] ?? {};
+          return (
+            <div key={k} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span style={{ width: 120, fontSize: 13 }}>{name}</span>
+              <span style={{ fontSize: 12, color: s.set ? 'var(--s-4ade80)' : 'var(--s-f59e0b)', minWidth: 190 }}>
+                {s.set ? `● set (${s.source === 'client' ? "this company's own" : "the app's"}, ends ${s.ends})` : '○ not set'}
+              </span>
+              {st.canEdit && (
+                <input type="password" autoComplete="off" placeholder="Paste a new key" value={form[k]}
+                  onChange={(e) => setForm({ ...form, [k]: e.target.value })} style={{ flex: '1 1 220px', minWidth: 0 }} />
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {st.canEdit && (
+        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+          <button className="settings-btn" disabled={busy || !Object.keys(typed).length} onClick={() => save(typed, 'Saved. The apps pick it up the next time they read their keys.')}>Save keys</button>
+          <button className="settings-btn" disabled={busy} onClick={() => save({ copyFromApp: true }, "The app's keys are now this company's own.")}>Copy the app's keys to this company</button>
+        </div>
+      )}
+      {msg && <div style={{ fontSize: 12, color: msg.ok ? 'var(--s-4ade80)' : 'var(--s-fca5a5)', marginTop: 8 }}>{msg.text}</div>}
+    </section>
   );
 }
 

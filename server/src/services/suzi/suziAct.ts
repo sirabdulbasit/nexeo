@@ -33,12 +33,13 @@ import { DELEGATION_OPS, runDelegationOp } from './suziDelegations';
 import { ruleRemove, ruleSet } from './suziEmailRules';
 import { OPERATOR_OPS, runOperatorOp } from './suziOperator';
 import { SPEECH_OPS, runSpeechOp } from './suziSpeech';
+import { DEVICE_KEY_OPS, runDeviceKeyOp } from './suziDeviceKeys';
 import { REMOTE_OPS, runRemoteOp } from './suziRemote';
 import { PLACE_OPS, runPlaceOp } from './suziPlaces';
 import { PERSONAL_OPS, runPersonalOp } from './suziPersonal';
 import { MEMORY_OPS, runMemoryOp } from './memoryGate';
 
-export const ACT_OPS = ['proposal.dismiss', 'item.advise', 'seen.update', 'advice.feedback', 'job.run_now', 'task.update', 'task.create', 'task.followup', 'email.delegate', 'rule.set', 'rule.remove', 'whatsapp.to_user', ...EMAIL_OPS, ...GAP_OPS, ...CALENDAR_OPS, ...MEETING_OPS, ...DELEGATION_OPS, ...W1_OPS, ...OPERATOR_OPS, ...SPEECH_OPS, ...REMOTE_OPS, ...PLACE_OPS, ...PERSONAL_OPS, ...MEMORY_OPS] as const;
+export const ACT_OPS = ['proposal.dismiss', 'item.advise', 'seen.update', 'advice.feedback', 'job.run_now', 'task.update', 'task.create', 'task.followup', 'email.delegate', 'rule.set', 'rule.remove', 'whatsapp.to_user', ...EMAIL_OPS, ...GAP_OPS, ...CALENDAR_OPS, ...MEETING_OPS, ...DELEGATION_OPS, ...W1_OPS, ...OPERATOR_OPS, ...SPEECH_OPS, ...REMOTE_OPS, ...PLACE_OPS, ...PERSONAL_OPS, ...MEMORY_OPS, ...DEVICE_KEY_OPS] as const;
 const STALE_RUNNING_MS = 5 * 60_000;
 
 export interface ActRequest {
@@ -70,7 +71,7 @@ const fingerprint = (op: string, args: unknown) =>
 function statusOf(error: string): 400 | 403 | 404 | 409 {
   if (error === 'not_found') return 404;
   if (error === 'needs_confirmation' || error === 'not_allowed' || error === 'unsigned') return 403;
-  if (error === 'rejected' || error === 'not_organizer' || error === 'rule_removed' || error === 'clash' || error === 'not_docked' || error === 'entry_exists') return 409;
+  if (error === 'rejected' || error === 'not_organizer' || error === 'rule_removed' || error === 'clash' || error === 'not_docked' || error === 'entry_exists' || error === 'no_key') return 409;
   return 400;
 }
 
@@ -210,6 +211,27 @@ export async function act(clientNumber: string, userId: number, req: ActRequest)
     return { status: statusOf(out.error), body: { ok: false, audit_id: auditId, error: out.error, ...(out.detail ? { detail: out.detail } : {}) } };
   }
 
+  // Link T71 (both AGREE 3 Dec): the device key ops never enter suzi_act_log, which keeps args and answers: they carry
+  // the client's speech keys and the sealed AI key. The audit line names the op, the device and the outcome only.
+  if ((DEVICE_KEY_OPS as readonly string[]).includes(req.op)) {
+    const out = await runDeviceKeyOp(clientNumber, userId, req.op, req.args ?? {}, {
+      signatureVerified: req.signature_verified === true, deviceId: req.device_id ?? null,
+    });
+    const auditId = `devkey-${crypto.randomUUID()}`;
+    if (req.op !== 'device.keys' && !(req.op === 'device.secret.get' && !out.ok && out.error === 'not_found')) {
+      await audit({
+        clientNumber, actorId: userId, actorKind: 'user', action: `suzi.act.${req.op}`, subjectType: 'device_key',
+        subjectId: req.op === 'device.secret.put' ? String(req.args?.device_id ?? '').slice(0, 100) || null : req.device_id ?? null,
+        result: out.ok ? 'success' : 'failure',
+        details: { audit_id: auditId, device_id: req.device_id ?? null, signature_verified: req.signature_verified === true,
+          ...(req.op === 'device.config' && out.ok ? { source: (out.item as any)?.source ?? null } : {}),
+          ...(out.ok ? {} : { error: out.error }) },
+      });
+    }
+    if (out.ok) return { status: 200, body: { ok: true, audit_id: auditId, item: out.item } };
+    return { status: statusOf(out.error), body: { ok: false, audit_id: auditId, error: out.error, ...(out.detail ? { detail: out.detail } : {}) } };
+  }
+
   // Link T57 (both AGREE 28 Nov): speech ops never enter suzi_act_log, which keeps args and answers: they carry audio
   // and a bearer pass. speech.used is made safe to resend by its own record (keyed on idempotency_key). Counts only.
   if ((SPEECH_OPS as readonly string[]).includes(req.op)) {
@@ -221,7 +243,7 @@ export async function act(clientNumber: string, userId: number, req: ActRequest)
       clientNumber, actorId: userId, actorKind: 'user', action: `suzi.act.${req.op}`, subjectType: 'speech', subjectId: null,
       result: out.ok ? 'success' : 'failure',
       details: { audit_id: auditId, device_id: req.device_id ?? null, signature_verified: req.signature_verified === true,
-        ...(req.op === 'speech.used' ? { seconds: Number(req.args?.seconds) || 0, requests: Number(req.args?.requests) || 0 } : {}),
+        ...(req.op === 'speech.used' ? { seconds: Number(req.args?.seconds) || 0, requests: Number(req.args?.requests) || 0, chars: Number(req.args?.chars) || 0 } : {}),
         ...(out.ok ? {} : { error: out.error }) },
     });
     if (out.ok) return { status: 200, body: { ok: true, audit_id: auditId, item: out.item } };
