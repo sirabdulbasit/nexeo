@@ -1232,6 +1232,21 @@ The board's emails are read from the Wiki (`wikiEmails`). An email whose subject
 
 *"since approval required on email, it should be shown along the email with Approve/Decline/Ask detail; whenever action taken it is replied through email."* Whether an email asks him to approve or decline a request is a judgement, kept on the email's Wiki source as a new use of the existing mark kind: **`meaning`, key `approval`, value `{approval: true, why}`**. Two writers: the email judge (`emailItemDerivationJob`, by `derive:approval`), which then makes **no task**, and the advice (`itemAdvice`, by `advice:approval`), which reads the whole email. Reader: `wikiEmails` puts `approval: true` on the board email (`approvalOf`). The advice's facts (`approvals.ts`): the requester's other emails to him in 90 days, his calendar meetings with the requester in the next 30 days, and others' automatic replies or approval requests in the last 3 weeks. **Verified live 1 Dec 13:29:** Ali Haidar's WFH email marked by `advice:approval` and shown with `approval: true`; the bare task cmx43yaiu cancelled. **Not verified:** a new approval request judged by the email judge (none arrived since the install); his tap on the card.
 
+### 0.44 What is remembered about the owner: display fixed (DEF-540), one gate PROPOSED as T70 (founder 3 Dec 2026; NOT agreed by Suzi, NOT built)
+
+- **Founder, 3 Dec:** he opened his note "How to work with <him>" on the Wiki screen: every property showed "[object Object]". He asked whether it is stored correctly, then: "this is important how suzi/nexeo store and retrieve data about owner that could be personal and official both", "how you can improve it and also avoid junk". He said yes to the design below.
+- **Found on production (his note, 53 keys, read only):**
+  - Nexeo stores what Suzi sends faithfully: private to him, a source per key, the latest value replaces the earlier one, an empty value forgets it everywhere.
+  - All 35 `memory.*` keys have evidence_count 1. One remark becomes a standing fact.
+  - One person is stored twice, two minutes apart, with two different company names. Nothing merges or checks.
+  - `brief.<part>` flipped the same day on the same 8 observations (history 4 and 4).
+  - `memory.*` mixes standing rules, product requests, task facts with a past deadline, facts the directory already holds, and family and friends.
+  - The personal wiki (§0.38) holds 0 entries. The profile note has no link to his work People note.
+  - His learned notes made by Nexeo itself (119) were NOT reviewed.
+- **Built (DEF-540, client only):** `client/src/utils/noteProperties.js` `propertyRows`: a `{value, evidence_count, updated}` record shows its value with "seen N×" and the date; plain values and lists as before; working data (objects, lists of objects) and `profile.personal.*` are not shown. `WikiPageDetail.jsx` uses it. Test `server/tests/def540NoteProperties.test.ts`.
+- **Proposed as link T70 (20261203-131520-nexeo.md), waits for Suzi's AGREE:** one gate at Nexeo for both devices (`memory.offer`: kept, merged, conflict, known, rule, request, dropped, judged by one model step); heard once is not a fact (confirmed by repeat or his yes, removed after 30 days unconfirmed); three shelves (official on the profile note, personal in the personal wiki, working data never shown); the pack carries only confirmed items. Details in NEXEO_SUZI_AGREEMENT.md § T70.
+- **Owed after agreement:** the gate; linking the profile note to his work People note; a "What Suzi knows about me" screen (confirm, fix, delete); a weekly duplicate and contradiction check; the one-time sort of his 35 existing items (a keep / merge / move / drop list for his approval; nothing deleted without his yes).
+
 ## 1. Owner direction (2026-11-12)
 
 Brain has three aspects:

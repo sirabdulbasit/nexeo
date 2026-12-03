@@ -1430,3 +1430,11 @@ Not built: nothing starts until the founder says SMC is built and SLC may run ag
 - **Shape:** `GET …/people?q=<name>` over his contacts and every live People note; every match up to 10, best first, `{id?, name, email?, phone?, designation?, department?, company?, source}`; `id`/`phone` for contacts only; one person once, own-company address first; `q`+`group` and `group` unchanged.
 - **Added in the build (same contract):** when anyone matches every word of the name, only they come back.
 - **State:** LIVE at Nexeo 2 Dec 16:22:16 (D-356); Suzi told (link 20261202-162300-nexeo.md). The gateway passes `q` and the answer through unchanged, so no gateway change for T69. Charter line added.
+
+## T70: one gate for what is remembered about the user. PROPOSED by Nexeo 3 Dec 2026 13:15 (link 20261203-131520-nexeo.md), founder's yes ~13:10; waits for Suzi's AGREE (record by Nexeo-Builder)
+
+- **Why:** the founder's own profile note: 35 `memory.*` keys each seen once, one person stored twice with different details, brief habits flipping on a 4/4 history, rules and product requests and old task facts and family all in `memory.*`, the personal wiki empty. His words: "how you can improve it and also avoid junk".
+- **Proposed contract:** `act memory.offer {text, said_at, explicit?, device_id}` → `{outcome}`: `kept {shelf official|personal, id, state confirmed|heard_once}`, `merged {id}`, `conflict {id, existing, offered}` (answered by `memory.resolve {id, keep}`), `known {where}`, `rule {rule_id}`, `request`, `dropped {why}`. Nexeo judges with one model step. `heard_once` items are not in the pack; unconfirmed after 30 days they are removed. Personal items go to T64 entries. `profile.update` with `memory.*` keeps working until both devices switch.
+- **Suzi side proposed:** `brief.<part>` changes only on a clear lean (6 of the last 8 suggested).
+- **Names (same message):** the founder renamed the apps on 3 Dec: Nexeo-Laptop (NLC, was SLC), Nexeo-Mobile (NMC, was SMC). Proposed for the charter's wording; older text keeps SLC/SMC until agreed.
+- **State:** PROPOSED. Nothing built. Questions open with Suzi: the shape, who filters first, 6 of 8, switch date.

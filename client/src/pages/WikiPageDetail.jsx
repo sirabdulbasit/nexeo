@@ -11,6 +11,7 @@
  * bodies at render time — so if Fahim is mentioned in an email body,
  * clicking "Fahim Ahmed Varraich" jumps to his entity_person page.
  */
+import { propertyRows } from '../utils/noteProperties';
 import { useState, useEffect, useMemo } from 'react';
 import api from '../services/api';
 import { Card, Pill, Button } from '../components/ui';
@@ -166,7 +167,7 @@ export default function WikiPageDetail({ id: initialId, onClose }) {
  */
 /** A note's properties (emails, company, dates…), the way Obsidian shows them above the text. */
 function Properties({ values }) {
-  const rows = Object.entries(values ?? {}).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && v.length === 0));
+  const rows = propertyRows(values);
   if (rows.length === 0) return null;
   return (
     <div style={{
@@ -174,10 +175,10 @@ function Properties({ values }) {
       fontSize: 'var(--fs-xs)', marginBottom: 'var(--s-3)', padding: 'var(--s-2) var(--s-3)',
       border: '1px solid var(--border)', borderRadius: 'var(--r-md)',
     }}>
-      {rows.map(([k, v]) => (
-        <div key={k} style={{ display: 'contents' }}>
-          <div style={{ color: 'var(--text-dim)' }}>{k}</div>
-          <div style={{ color: 'var(--text)', overflowWrap: 'anywhere' }}>{Array.isArray(v) ? v.join(', ') : String(v)}</div>
+      {rows.map((r) => (
+        <div key={r.key} style={{ display: 'contents' }}>
+          <div style={{ color: 'var(--text-dim)' }}>{r.key}</div>
+          <div style={{ color: 'var(--text)', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{r.value}{r.note && <span style={{ color: 'var(--text-dim)' }}> ({r.note})</span>}</div>
         </div>
       ))}
     </div>
