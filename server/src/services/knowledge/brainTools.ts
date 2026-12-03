@@ -607,7 +607,7 @@ const fetchUserProfile: BrainToolDefinition = {
       `WhatsApp number: ${bc.whatsappNumber ?? '(not set in Brain Channel settings)'}`,
       `Phone: ${u.contactNumber ?? '(not set)'}`,
       `Timezone: ${effectiveTz}`,
-      `Day Brief time: ${bc.dayBriefTime ?? '08:30'} ${effectiveTz}`,
+      bc.dayBriefOn === false ? 'Day Brief: off (he turned the scheduled brief off)' : `Day Brief time: ${bc.dayBriefTime ?? '08:30'} ${effectiveTz}`,
     ];
     return `# Your profile\n${lines.map((l) => `- ${l}`).join('\n')}`;
   },

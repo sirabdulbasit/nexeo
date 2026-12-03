@@ -85,6 +85,16 @@ function hhmmToMinutes(hhmm: string): number | null {
   return h * 60 + mm;
 }
 
+/**
+ * DEF-539 (founder 3 Dec 2026: "can we stop sending email of daily brief?"): the scheduled Day Brief has its own
+ * switch, `brain_channel.dayBriefOn` (on unless set to false), besides the outbound opt-in and the pause. Before this,
+ * the only way to stop it was to stop every message, and when WhatsApp failed it went out by email every morning.
+ * "Send Day Brief now" stays: that is his own click.
+ */
+export function dayBriefWanted(bc: { dayBriefOn?: unknown; outboundEnabled?: unknown; outboundPaused?: unknown } | null | undefined): boolean {
+  return !!bc && bc.dayBriefOn !== false && bc.outboundEnabled === true && bc.outboundPaused !== true;
+}
+
 export async function runDayBriefDispatch(): Promise<RunResult> {
   const result: RunResult = { scanned: 0, fired: 0, skipped: 0, errors: 0 };
   const now = new Date();
@@ -105,8 +115,7 @@ export async function runDayBriefDispatch(): Promise<RunResult> {
     if (external.has(u.id)) continue; // Client Owned Data: Nexeo runs nothing for him
     const prefs = (u.notificationPreferences as any) ?? {};
     const bc = prefs.brain_channel ?? {};
-    if (bc.outboundEnabled !== true) continue;
-    if (bc.outboundPaused === true) continue;
+    if (!dayBriefWanted(bc)) continue;
 
     const configured = typeof bc.dayBriefTime === 'string' ? bc.dayBriefTime : '08:30';
     const timezone = typeof bc.timezone === 'string' && bc.timezone.length > 0 ? bc.timezone : 'Asia/Karachi';

@@ -382,6 +382,7 @@ function BrainChannelSection({ user, register }) {
   const [outboundEnabled, setOutboundEnabled] = useState(false);
   const [outboundPaused, setOutboundPaused] = useState(false);
   const [dayBriefTime, setDayBriefTime] = useState('08:30');
+  const [dayBriefOn, setDayBriefOn] = useState(true);
   const [timezone, setTimezone] = useState('Asia/Karachi');
   const loadedOnce = useRef(false);
   const [pingMsg, setPingMsg] = useState('');
@@ -404,6 +405,7 @@ function BrainChannelSection({ user, register }) {
       setOutboundEnabled(d.outboundEnabled === true);
       setOutboundPaused(!!d.outboundPaused);
       setDayBriefTime(d.dayBriefTime || '08:30');
+      setDayBriefOn(d.dayBriefOn !== false);
       setTimezone(d.timezone || 'Asia/Karachi');
     }).catch(() => {
       setRegisteredNumber(user?.contactNumber || '');
@@ -412,7 +414,7 @@ function BrainChannelSection({ user, register }) {
 
   const channelBody = {
     whatsappNumber: overrideOpen ? whatsappNumberOverride : '',
-    quietStart, quietEnd, outboundEnabled, outboundPaused, dayBriefTime, timezone,
+    quietStart, quietEnd, outboundEnabled, outboundPaused, dayBriefTime, dayBriefOn, timezone,
   };
   const channelLoaded = useRef(null);
   if (loadedOnce.current && channelLoaded.current === null) channelLoaded.current = JSON.stringify(channelBody);
@@ -495,6 +497,10 @@ function BrainChannelSection({ user, register }) {
         </div>
       </div>
 
+      <label style={check}>
+        <input type="checkbox" checked={dayBriefOn} onChange={(e) => setDayBriefOn(e.target.checked)} style={{ width: 16, height: 16 }} />
+        Send me the Day Brief every morning <span style={{ color: 'var(--n-666666)', fontSize: 12 }}>(by WhatsApp, or by email when WhatsApp fails)</span>
+      </label>
       <div style={row}>
         <span style={rowLabel}>Day Brief at</span>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

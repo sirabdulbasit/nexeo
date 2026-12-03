@@ -261,12 +261,14 @@ router.get('/brain-channel', async (req: Request, res: Response) => {
     dailyCap: typeof bc.dailyCap === 'number' && bc.dailyCap >= 1 ? bc.dailyCap : 20,
     // Day Brief delivery (added 2026-05-16). HH:MM in the user's timezone.
     dayBriefTime: bc.dayBriefTime ?? '08:30',
+    // DEF-539: the scheduled Day Brief's own switch; on unless he turned it off.
+    dayBriefOn: bc.dayBriefOn !== false,
     timezone: bc.timezone ?? 'Asia/Karachi',
   });
 });
 
 router.put('/brain-channel', async (req: Request, res: Response) => {
-  const { whatsappNumber, quietStart, quietEnd, boldness, outboundEnabled, outboundPaused, dayBriefTime, timezone } = req.body ?? {};
+  const { whatsappNumber, quietStart, quietEnd, boldness, outboundEnabled, outboundPaused, dayBriefTime, dayBriefOn, timezone } = req.body ?? {};
   const prisma = (await import('../db/prisma')).default;
   const u = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { notificationPreferences: true } });
   const prefs = ((u?.notificationPreferences as any) || {}) as Record<string, any>;
@@ -298,6 +300,7 @@ router.put('/brain-channel', async (req: Request, res: Response) => {
     // user-editable from the UI.
     dailyCap: typeof existing.dailyCap === 'number' && existing.dailyCap >= 1 ? existing.dailyCap : 20,
     dayBriefTime: validTime ? dayBriefTime : (existing.dayBriefTime ?? '08:30'),
+    dayBriefOn: typeof dayBriefOn === 'boolean' ? dayBriefOn : existing.dayBriefOn !== false,
     timezone: typeof timezone === 'string' && timezone.length > 0 ? timezone : (existing.timezone ?? 'Asia/Karachi'),
     updatedAt: new Date().toISOString(),
   };

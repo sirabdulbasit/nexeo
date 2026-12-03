@@ -23,7 +23,7 @@ completion exceeds 2× cadence.
 | Job (ledger name) | Source | Cadence | Class | Tenant scope | Idempotency | Catch-up | Timeout/Lease |
 |---|---|---|---|---|---|---|---|
 | notification_drain | server.ts | 60s | critical | queue rows | NotificationQueue retries + dedup | first_tick | 10m default |
-| day_brief_dispatch | server.ts | 60s | critical | per user | once-per-local-day stamp | first_tick | 10m |
+| day_brief_dispatch | server.ts | 60s | critical | per user, only when `brain_channel.dayBriefOn` is not false (DEF-539) | once-per-local-day stamp | first_tick | 10m |
 | critical_bundle_sweep | server.ts | 90s | critical | per user | fingerprint + in-flight set | first_tick | 10m |
 | preactive_engine | server.ts | 15m | critical | per user | per-event / per-item-per-day dedup keys | first_tick | 10m |
 | central_action_governor | server.ts / centralActionGovernor.ts | 5m governor tick; per-task 30m/1h cadence | critical | tenants + users + open items | one replica lock; sequential tasks; queue dedup + per-item lifecycle state | first_tick | 10m |
