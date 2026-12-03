@@ -69,11 +69,20 @@ describe('T71 device.config', () => {
     expect((await run('device.config', {}) as any).item).toMatchObject({ stt: { key: APP }, source: 'client' });
   });
   it('not_set_up when a key is missing; another client never sees this client\'s key', async () => {
-    fs.writeFileSync(appFile, JSON.stringify({ stt: APP, tts: APP }));
+    fs.writeFileSync(appFile, JSON.stringify({ tts: APP, chirp: APP }));
     expect(await run('device.config', {})).toMatchObject({ ok: false, error: 'not_set_up' });
-    await setClientSpeechKeys('T', { chirp: OWN });
+    await setClientSpeechKeys('T', { stt: OWN });
     expect((await run('device.config', {}) as any).ok).toBe(true);
     expect(await runDeviceKeyOp('OTHER', 9, 'device.config', {}, signed('x'), deps)).toMatchObject({ ok: false, error: 'not_set_up' });
+  });
+  it('Chirp with no key of its own uses the Speech-to-Text key (founder 3 Dec: STT and TTS set, Chirp empty)', async () => {
+    fs.writeFileSync(appFile, JSON.stringify({}));
+    await setClientSpeechKeys('T', { stt: OWN, tts: OWN });
+    expect(await run('device.config', {})).toEqual({ ok: true, item: { stt: { key: OWN }, tts: { key: OWN }, chirp: { key: OWN }, source: 'client' } });
+    expect((await speechKeyStatus('T', env)).chirp).toEqual({ set: true, source: 'stt', ends: OWN.slice(-4) });
+    await setClientSpeechKeys('T', { stt: '' });
+    expect(await run('device.config', {})).toMatchObject({ ok: false, error: 'not_set_up' });
+    expect((await speechKeyStatus('T', env)).chirp.set).toBe(false);
   });
   it('a bad key is refused; the status never shows a key', async () => {
     expect(await setClientSpeechKeys('T', { stt: 'short' })).toMatchObject({ ok: false });

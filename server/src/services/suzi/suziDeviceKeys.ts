@@ -80,23 +80,28 @@ export async function speechKeysFor(clientNumber: string, env: NodeJS.ProcessEnv
   const keys = {} as SpeechKeys;
   let fromClient = 0;
   for (const k of SPEECH_KEY_KINDS) {
-    const v = own[k] ?? app[k];
+    // Chirp is a Google Speech-to-Text model (founder's screen, 3 Dec 18:30: STT and TTS set, Chirp left empty, so every
+    // device got not_set_up). With no Chirp key of its own it uses the Speech-to-Text key, which reaches the same API.
+    const v = own[k] ?? app[k] ?? (k === 'chirp' ? own.stt ?? app.stt : undefined);
     if (!v) return null;
     keys[k] = v;
-    if (own[k]) fromClient += 1;
+    if (own[k] ?? (k === 'chirp' && !app.chirp ? own.stt : undefined)) fromClient += 1;
   }
   return { keys, source: fromClient === 3 ? 'client' : fromClient === 0 ? 'app' : 'mixed' };
 }
 
 /** For the Settings screen: what is configured, never a key. `ends` is the last 4 characters, to tell two keys apart. */
-export async function speechKeyStatus(clientNumber: string, env: NodeJS.ProcessEnv = process.env): Promise<Record<SpeechKeyKind, { set: boolean; source: 'client' | 'app' | null; ends: string | null }>> {
+export type KeySource = 'client' | 'app' | 'stt' | null;
+export async function speechKeyStatus(clientNumber: string, env: NodeJS.ProcessEnv = process.env): Promise<Record<SpeechKeyKind, { set: boolean; source: KeySource; ends: string | null }>> {
   const own = await clientSpeechKeys(clientNumber);
   const app = appSpeechKeys(env);
-  const out = {} as Record<SpeechKeyKind, { set: boolean; source: 'client' | 'app' | null; ends: string | null }>;
+  const out = {} as Record<SpeechKeyKind, { set: boolean; source: KeySource; ends: string | null }>;
   for (const k of SPEECH_KEY_KINDS) {
     const v = own[k] ?? app[k];
     out[k] = { set: !!v, source: own[k] ? 'client' : app[k] ? 'app' : null, ends: v ? v.slice(-4) : null };
   }
+  // Chirp with no key of its own uses the Speech-to-Text key (see speechKeysFor).
+  if (!out.chirp.set && out.stt.set) out.chirp = { set: true, source: 'stt', ends: out.stt.ends };
   return out;
 }
 

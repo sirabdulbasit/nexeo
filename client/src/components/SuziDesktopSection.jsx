@@ -249,12 +249,14 @@ function SpeechKeys() {
           const s = st.keys?.[k] ?? {};
           return (
             <div key={k} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-              <span style={{ width: 120, fontSize: 13 }}>{name}</span>
-              <span style={{ fontSize: 12, color: s.set ? 'var(--s-4ade80)' : 'var(--s-f59e0b)', minWidth: 190 }}>
-                {s.set ? `● set (${s.source === 'client' ? "this company's own" : "the app's"}, ends ${s.ends})` : '○ not set'}
+              <span style={{ width: 120, flex: '0 0 120px', fontSize: 13 }}>{name}</span>
+              <span style={{ fontSize: 12, color: s.set ? 'var(--s-4ade80)' : 'var(--s-f59e0b)', width: 300, flex: '0 0 300px' }}>
+                {!s.set ? '○ not set'
+                  : s.source === 'stt' ? `● uses the Speech-to-Text key (ends ${s.ends})`
+                  : `● set (${s.source === 'client' ? "this company's own" : "the app's"}, ends ${s.ends})`}
               </span>
               {st.canEdit && (
-                <input type="password" autoComplete="off" placeholder="Paste a new key" value={form[k]}
+                <input type="password" autoComplete="off" placeholder={k === 'chirp' ? 'Only if Chirp needs a key of its own' : 'Paste a new key'} value={form[k]}
                   onChange={(e) => setForm({ ...form, [k]: e.target.value })} style={{ flex: '1 1 220px', minWidth: 0 }} />
               )}
             </div>
