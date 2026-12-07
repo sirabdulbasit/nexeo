@@ -1,4 +1,4 @@
-# Deployment Models — Public Cloud (SaaS) and Private Cloud
+# Deployment Models — Public Cloud (SaaS), Private Cloud, Hybrid (on hold)
 
 **Owner decision, 2026-12-07 (founder in this session):** Nexeo ships in **two deployment
 strategies**, kept in parallel, **priced differently**:
@@ -7,6 +7,8 @@ strategies**, kept in parallel, **priced differently**:
 2. **Private Cloud** — **built once, deployed as a COMPILED solution** to a dedicated single-client
    environment. **The client has access to that environment**, so the **source code must be secured
    by shipping compiled bytecode, never source** (§5). This is the edition this document builds.
+3. **Hybrid — ON HOLD (founder, 2026-12-07)** — the client's database at the client; all Nexeo code
+   and processing stay in our cloud. Assessed in §12; held, not built.
 
 > "Private Cloud" (earlier called "Private Isolated Cloud") = one dedicated, **internet-connected**,
 > single-client stack, on the client's own cloud OR a VPS we buy for them. Air-gapped is ruled out
@@ -249,6 +251,8 @@ model is needed. Air-gapped is not built unless this ruling is reversed.
   Assessed in §12: data still processed and partly copied in our cloud; needs per-client database routing
   across 120 models and 25 job files; internet latency on every query; inbound DB access at the client.
   Not recommended now; not decided, not built.
+- **2026-12-07 (three strategies)** — Founder: three strategies — 1 Public Cloud (live), 2 Private Cloud
+  (compiled image; building), 3 **Hybrid (DB at client, code in our cloud) — ON HOLD**.
 
 ## 11. Private Cloud deployment runbook (design, 2026-12-07; not built yet)
 
@@ -282,7 +286,7 @@ licence heartbeat also reports alive + version; it carries no client data.
 nightly backup job; gateway container (only for clients using NLC/NMC); Kubernetes/Helm only if a client
 insists (standard = Docker Compose on one VM).
 
-## 12. Option considered: client-held database, Nexeo stays in our cloud (proposal, 2026-12-07; NOT decided, NOT built)
+## 12. Strategy 3 — Hybrid: client-held database, Nexeo stays in our cloud (ON HOLD, founder 2026-12-07; NOT built)
 
 Founder idea: keep the client's database on the client's side; all Nexeo functionality stays in our cloud.
 
@@ -307,7 +311,7 @@ home", not "never leaves home". We can still see the data.
 - Their database or link down = their Nexeo down. We still need admin rights on their database to run
   each release's migrations, and the non-database copies above must move too.
 
-**Assessment:** costs more to build than the remaining Private Cloud work and protects the client less.
-Not recommended as a third strategy now. If a client asks only for "my data stored separately", the
+**Founder ruling 2026-12-07:** kept as **strategy 3, Hybrid — ON HOLD**. Nothing is built for it.
+**Assessment:** costs more to build than the remaining Private Cloud work and protects the client less. If a client asks only for "my data stored separately", the
 cheaper answer is a **dedicated database per client in our cloud** (or in a region they pick) — it needs
 the same per-client routing, so build that routing only when a paying client asks.
