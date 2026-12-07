@@ -111,13 +111,13 @@ Optional, not in the agreed scope (revisit only if a specific deal needs it):
   `nexeo-cost-target`): the isolated price must clear its own infra, so the ceiling is computed
   **per instance**, not shared. A dedicated VPS we buy for a client is a per-instance infra line.
 
-## 7. Air-gapped (not in scope unless the founder asks)
+## 7. Air-gapped — RULED OUT (founder, 2026-12-07)
 
-If a client's instance has **no internet**: the licence cannot phone home (use a longer-dated
-signed file, re-issued on renewal), updates ship as **signed image bundles** installed by hand,
-and the AI path needs a **local model or the client's own outbound Google access** — Nexeo's AI
-runs through Google today, so a truly offline instance needs a self-hosted model. This is a
-separate, costed engagement.
+**Founder: "server couldn't be offline because of the LLM."** Nexeo's intelligence runs through a
+hosted LLM over the internet, so an offline server has no AI and is not a product we offer. Every
+isolated instance is **internet-connected**. This removes the last design fork: the licence is
+checked **online** (monthly heartbeat, §4/§6), updates **download** from us (§3/§8), and no local
+model is needed. Air-gapped is not built unless this ruling is reversed.
 
 ## 8. Build plan (phased)
 
@@ -140,10 +140,12 @@ separate, costed engagement.
 4. **Pricing:** **monthly** for both editions; isolated is a higher monthly per-seat + a one-time
    setup fee (§6).
 
+5. **Air-gapped: RULED OUT.** The server can never be offline because the LLM is on the internet
+   (§7). Every instance is internet-connected; online licence + downloaded updates.
+
 **Still open:**
-- **Air-gapped?** Do any customers demand a fully offline (no-internet) server? If "no / not now,"
-  §7 is dropped and we build only the internet-connected design. *(Awaiting founder.)*
 - **Pricing numbers:** the isolated monthly per-seat rate and the setup fee. Structure set in §6.
+  Does not block the build.
 
 ## 10. Change log
 
@@ -153,3 +155,6 @@ separate, costed engagement.
 - **2026-12-07 (decisions)** — Founder answered §9: our ops by default (client IT optional);
   client cloud or a VPS we buy; contract + compiled build (no source, watermark/registry dropped);
   monthly billing both editions. Open: air-gapped yes/no, and the price numbers. P1 buildable now.
+- **2026-12-07 (air-gapped ruled out)** — Founder: "server couldn't be offline because of the LLM."
+  Every instance is internet-connected (§7). Only the price numbers remain open; they do not block
+  the build. P1 started.
