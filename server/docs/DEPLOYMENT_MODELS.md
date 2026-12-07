@@ -245,6 +245,10 @@ model is needed. Air-gapped is not built unless this ruling is reversed.
   anti-debug; crown-jewel functions to a Rust/WASM native module. Limitations recorded:
   `Function.prototype.toString` breaks (test the compiled build), rebuild per Node version + CPU arch,
   frontend cannot use bytenode. P3 split into P3a pipeline / P3b hardening / P3c native module.
+- **2026-12-07 (client-held database idea)** — Founder asked: database at the client, Nexeo in our cloud.
+  Assessed in §12: data still processed and partly copied in our cloud; needs per-client database routing
+  across 120 models and 25 job files; internet latency on every query; inbound DB access at the client.
+  Not recommended now; not decided, not built.
 
 ## 11. Private Cloud deployment runbook (design, 2026-12-07; not built yet)
 
@@ -277,3 +281,33 @@ licence heartbeat also reports alive + version; it carries no client data.
 **Gaps to build (found while writing this):** HTTPS front proxy (stack serves plain HTTP 8080 today);
 nightly backup job; gateway container (only for clients using NLC/NMC); Kubernetes/Helm only if a client
 insists (standard = Docker Compose on one VM).
+
+## 12. Option considered: client-held database, Nexeo stays in our cloud (proposal, 2026-12-07; NOT decided, NOT built)
+
+Founder idea: keep the client's database on the client's side; all Nexeo functionality stays in our cloud.
+
+**What it gives:** our source code never leaves our cloud (no compile/licence problem); one codebase and
+one deploy for every client; the client's data **at rest** sits in their database.
+
+**What it does not give:** the data still travels to our cloud and is processed there on every request —
+the server reads it, sends it to the LLM from our servers, and keeps copies outside the database:
+Redis cache (22 files use it), uploads on our disk, the vector store file (`src/pipeline/vectorStore.ts`),
+Drive tokens (`src/services/driveService.ts`), WhatsApp sessions and logs. So the client gets "stored at
+home", not "never leaves home". We can still see the data.
+
+**What it costs to build (checked 2026-12-07):**
+- Today there is ONE database for all clients: one Prisma client (`src/db/prisma.ts`), one `DATABASE_URL`,
+  120 models, separated by `client_number`. This needs a database **per client, chosen on every request
+  and every scheduled job** (25 files run scheduled work across all clients). That touches every query
+  path, and a routing mistake would read one client's data from another's database.
+- Every query crosses the internet: about 1 ms locally becomes about 20–80 ms (estimate). A Brain turn
+  makes many queries, so replies slow by seconds; background jobs slow more.
+- The client must open their database to our cloud (public port or VPN tunnel). Security teams usually
+  refuse inbound database access; it is more exposure than a Private Cloud box.
+- Their database or link down = their Nexeo down. We still need admin rights on their database to run
+  each release's migrations, and the non-database copies above must move too.
+
+**Assessment:** costs more to build than the remaining Private Cloud work and protects the client less.
+Not recommended as a third strategy now. If a client asks only for "my data stored separately", the
+cheaper answer is a **dedicated database per client in our cloud** (or in a region they pick) — it needs
+the same per-client routing, so build that routing only when a paying client asks.
