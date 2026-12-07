@@ -101,6 +101,17 @@ export const env = {
   get baseUrl() { return process.env.BASE_URL || 'https://tai.tmcltd.com'; },
   get nodeEnv() { return process.env.NODE_ENV || 'development'; },
 
+  // Deployment edition (server/docs/DEPLOYMENT_MODELS.md, founder 2026-12-07).
+  //   'saas'     — the shared multi-tenant platform (default; what tai.tmcltd.com runs).
+  //   'isolated' — one dedicated single-client stack (Private Isolated Cloud), on the
+  //                client's own cloud or a VPS we buy for them. Every instance is online.
+  // Only ever two values; anything else falls back to 'saas' so a typo never silently
+  // turns a shared platform into isolated mode.
+  get deploymentMode(): 'saas' | 'isolated' {
+    return process.env.DEPLOYMENT_MODE === 'isolated' ? 'isolated' : 'saas';
+  },
+  get isIsolated(): boolean { return this.deploymentMode === 'isolated'; },
+
   get googleClientId() { return process.env.GOOGLE_CLIENT_ID || ''; },
   get googleClientSecret() { return process.env.GOOGLE_CLIENT_SECRET || ''; },
   get googleRedirectUri() { return process.env.GOOGLE_REDIRECT_URI || 'http://localhost:4002/api/auth/google/callback'; },

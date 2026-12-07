@@ -123,7 +123,7 @@ model is needed. Air-gapped is not built unless this ruling is reversed.
 
 | Phase | Deliverable | Depends on founder decision |
 |---|---|---|
-| **P1** | `DEPLOYMENT_MODE` flag + full-stack compose (client + gateway images) + `provision-isolated.sh` for one client. No licence gate yet. | none — buildable now |
+| **P1** | ✅ **BUILT 2026-12-07.** `DEPLOYMENT_MODE` flag (`env.deploymentMode`/`isIsolated`, defaults to saas), `deploy/isolated/` stack (server + client/nginx + postgres + redis), `provisionIsolated.ts` + `provision-isolated.sh` (one tenant + admin, idempotent). Gateway image is a follow-up (noted in compose). No licence gate yet. | none — buildable now |
 | **P2** | Offline **signed-licence gate** (§4): sign/verify, boot check, seat enforcement from the file, online heartbeat + grace window. | §4 shape, §6 seat/price model |
 | **P3** | **Source protection** (§5): compiled/bundled build so the image carries no readable source. Watermark/registry dropped from scope. | decided — contract + compiled build |
 | **P4** | **Update channel** + a runbook: provision, renew, update, deprovision an instance. We operate by default; client IT access only on request. | decided — our ops (client IT optional) |
@@ -157,4 +157,11 @@ model is needed. Air-gapped is not built unless this ruling is reversed.
   monthly billing both editions. Open: air-gapped yes/no, and the price numbers. P1 buildable now.
 - **2026-12-07 (air-gapped ruled out)** — Founder: "server couldn't be offline because of the LLM."
   Every instance is internet-connected (§7). Only the price numbers remain open; they do not block
-  the build. P1 started.
+  the build.
+- **2026-12-07 (P1 built)** — `DEPLOYMENT_MODE` flag in `server/src/config/env.ts` (defaults to
+  saas, isolated only on the exact string; test `tests/deploymentMode.test.ts`). `deploy/isolated/`
+  holds the full-stack compose (server + client/nginx + postgres + redis), `client.Dockerfile`,
+  `nginx.conf`, `provision-isolated.sh`, and `src/scripts/provisionIsolated.ts` (creates the one
+  tenant + first admin, idempotent). Gateway container is a follow-up. tsc clean. Not deployed to
+  the shared SaaS platform — these artifacts are inert there (flag defaults to saas). Next: P2
+  signed-licence gate.

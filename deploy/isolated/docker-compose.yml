@@ -1,0 +1,78 @@
+# Private Isolated Cloud — one dedicated single-client stack.
+# server/docs/DEPLOYMENT_MODELS.md (P1). Every instance is internet-connected
+# (air-gapped ruled out, founder 2026-12-07: the LLM is online).
+#
+# Stand up:   create deploy/isolated/.env from the template in README.md, then
+#             docker compose -p nexeo-isolated -f deploy/isolated/docker-compose.yml --env-file deploy/isolated/.env up -d --build
+#             ./deploy/isolated/provision-isolated.sh        # once, to create the tenant + admin
+#
+# Run this from the REPOSITORY ROOT so the build contexts resolve.
+# Project name is set with `-p nexeo-isolated` on the command line (see README).
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nexeo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-nexeo}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nexeo}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # No published port: the DB is reachable only inside this stack's network.
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: >
+      redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  server:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DEPLOYMENT_MODE: isolated
+      DATABASE_URL: postgres://${POSTGRES_USER:-nexeo}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nexeo}
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # No published port: only the client (nginx) reaches the server, in-network.
+
+  client:
+    build:
+      context: ../..
+      dockerfile: deploy/isolated/client.Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    depends_on:
+      - server
+
+  # ── jarvis-gateway (device ops for Nexeo-Laptop / Nexeo-Mobile) ──
+  # Added in a follow-up: the gateway lives in its own repo (/var/www/jarvis-gateway)
+  # and has no Dockerfile yet. An isolated client that does not use the desktop/mobile
+  # apps does not need it on day one. When added it joins this same network as
+  # service `gateway`, and the server reaches it at http://gateway:4012.
+
+volumes:
+  pgdata:
+  redisdata:
