@@ -90,25 +90,73 @@ to make copying harder and riskier than paying. What we ship:
 
 1. **Licence contract** — bans copying, resale and reverse engineering; audit right; penalties.
    The primary protection in practice.
-2. **Compiled build, no source — method fixed 2026-12-07.**
-   - **Client (React):** already safe. Vite ships a minified, bundled blob — no readable source,
-     same as any website. No extra work.
-   - **Server (the IP):** today `server/dist` is plain readable JS. The private-cloud build is
-     **bundled (esbuild) then compiled to V8 bytecode (`bytenode`) — level B**. The delivered image
-     carries **bytecode only, no `.ts` and no readable `.js`**. (A single native binary — level C —
-     was considered and set aside: more fragile for marginal gain. Revisit only if a deal needs it.)
-   - Third-party `node_modules` and the Prisma engine ship as-is (open-source / binaries, not our IP).
+2. **Compiled, hardened build — revised 2026-12-07** (see §5.1–§5.3).
 3. **Build once, deploy many.** The compiled image is built in **our CI** (never on a client box),
    pushed to **our private registry**, and each private-cloud instance **pulls** it. The client
    receives a sealed image, never a build context or source. Updates = a new tag they pull.
 4. **Value is in updates** — a copied image goes stale within weeks; only licensed instances pull
    improvements, and the signed licence (§4) stops an unlicensed copy.
 
-Honest residual: bytecode can be reverse-engineered by a determined expert. So the compiled build is
-one layer; the protection is the **stack** — contract + compiled bytecode + we operate it + updates
-only from us. Where we deploy on a **VPS we buy**, we also hold host root and the client never touches
-the container (strongest); on the **client's own cloud** the client can reach the box, which is
-exactly why the bytecode (no readable source even if extracted) is mandatory there.
+### 5.0 Why bytenode alone is not enough
+
+**Bytenode removes the source FILES; it does not hide the LOGIC.** Public tools already turn V8
+bytecode (`.jsc`) back into readable high-level code: Check Point's **View8**, and **jscd** (Rust,
+static parsing, no patched V8/Node needed). So bytenode is the **last** step of a layered pipeline,
+not the protection on its own. Treat it as "no source files shipped", never "logic hidden".
+
+### 5.1 Build pipeline, in order (our CI only)
+
+1. **Bundle** (esbuild) — collapse the server into **one file**. Removes the module/folder structure,
+   which would otherwise hand a reverse engineer a map of the system.
+2. **Obfuscate the bundle before compiling** (`javascript-obfuscator`): identifier renaming, **string
+   encoding**, control-flow flattening. A decompiler then recovers *obfuscated* code, not our clean
+   code. **This step matters most:** without string encoding, string literals (prompts, SQL, route
+   names) sit readable inside the `.jsc`. Apply to **our** code only, not `node_modules`; measure the
+   runtime cost (control-flow flattening and string encoding add CPU/startup — tune per hot path).
+3. **Compile with bytenode** — the last step, producing `.jsc`.
+4. **Ship only the output.** The final image holds the `.jsc`, a **tiny loader**, the pinned Node
+   runtime and production `node_modules` — **no `.js`, `.ts`, `.map`, `.git`, or tests**.
+
+The **client (React)** cannot use bytenode (browsers run JS, not V8 bytecode). It is shipped as a
+minified bundle; run the same `javascript-obfuscator` pass over **our** client code too. Accept that
+the browser must receive runnable JS — keep real IP on the server, never in the client.
+
+### 5.2 Hardening around the compiled build
+
+- **Pin and ship our own Node runtime.** A `.jsc` only runs on the exact Node version it was built
+  with, so bake that exact version into the image (we already ship `node:20-alpine`; pin the full
+  patch version). Prefer a **current** Node: View8's ready-made disassemblers cover only Node 16/18's
+  V8; other versions need a disassembler built from V8 sources for that exact version — extra work
+  for an attacker, not a barrier.
+- **Keep secrets out of the code.** API keys, DB passwords and **the licence private key** come from
+  the environment / a secret store, never from constants. (Nexeo already reads keys from env and
+  per-client config — T71 — so this holds; the licence **signing** key never ships at all, only the
+  public key.)
+- **Licence check inside the compiled code, in several places** — not in the plain-JS loader, which is
+  readable and trivially edited (§4). Several independent checks so removing one is not enough.
+- **Verify integrity at startup.** The app checks a **signed hash of its own `.jsc`**; a patched copy
+  refuses to run.
+- **Block debugging.** Exit if `--inspect`/`--inspect-brk` flags or an attached inspector are
+  detected. A client with root can get around this, but it stops casual poking.
+- **Move the real IP into a native module.** For the few functions that are our actual value, write
+  them in **Rust (napi-rs)** or C++ as a Node addon, or compile to **WASM**. Native code is far harder
+  to reverse than V8 bytecode. (Candidate list to be chosen — the reasoning step / scoring cores, not
+  plumbing. Not every module; only the crown jewels.)
+
+### 5.3 Limitations to plan for
+
+- **`Function.prototype.toString` breaks** — bytenode swaps real source for dummy code, so anything
+  that reads a function's own source fails. Some libraries do this internally. **Test the compiled
+  build, not just the source** — the compiled image gets its own test pass before it ships.
+- **Rebuild per Node version AND CPU architecture** (x64 vs arm64). A client on arm64 needs its own
+  build; CI must produce one image per target.
+- **The frontend cannot use bytenode** — server-side only (§5.1).
+
+Honest residual: a determined expert with root on the box can still recover obfuscated logic. The
+protection is the **stack** — contract + bundle + obfuscation + bytecode + native module for the
+crown jewels + integrity/licence checks + we operate it + updates only from us. On a **VPS we buy** we
+also hold host root (strongest); on the **client's own cloud** the client can reach the box, which is
+why every layer above is mandatory there, not optional.
 
 Dropped from scope (revisit only if a specific deal needs it): per-client watermark; short-lived
 licence-tied registry credentials; code escrow.
@@ -142,7 +190,9 @@ model is needed. Air-gapped is not built unless this ruling is reversed.
 |---|---|---|
 | **P1** | ✅ **BUILT 2026-12-07.** `DEPLOYMENT_MODE` flag (`env.deploymentMode`/`isIsolated`, defaults to saas), `deploy/isolated/` stack (server + client/nginx + postgres + redis), `provisionIsolated.ts` + `provision-isolated.sh` (one tenant + admin, idempotent). Gateway image is a follow-up (noted in compose). No licence gate yet. | none — buildable now |
 | **P2** | Offline **signed-licence gate** (§4): sign/verify, boot check, seat enforcement from the file, online heartbeat + grace window. | §4 shape, §6 seat/price model |
-| **P3** | **Source protection** (§5): server built as esbuild bundle → `bytenode` V8 **bytecode** (level B); a compiled Dockerfile; CI builds once and pushes to our private registry; a compose variant that **pulls** the image (`image:`) instead of `build:`. Image carries no readable source. | decided — bytecode (B), build once + registry pull |
+| **P3a** | **Compiled pipeline** (§5.1): esbuild bundle → `javascript-obfuscator` (renaming, string encoding, control-flow flattening) → bytenode `.jsc` → slim image (`.jsc` + loader + pinned Node + prod deps only; no `.js/.ts/.map/.git/tests`). One image per CPU arch. **Test pass on the compiled image** (catches `Function.prototype.toString` breaks). CI builds once → private registry; compose variant that **pulls** (`image:`). | decided — layered pipeline |
+| **P3b** | **Hardening** (§5.2): startup integrity check (signed hash of own `.jsc`), anti-debug (`--inspect`/inspector → exit), licence checks in several places inside compiled code (pairs with P2). | decided |
+| **P3c** | **Crown jewels to native** (§5.2): the few functions that are our real value rewritten as a Rust (napi-rs) addon or WASM. | **founder picks which functions** |
 | **P4** | **Update channel** + a runbook: provision, renew, update, deprovision an instance. We operate by default; client IT access only on request. | decided — our ops (client IT optional) |
 
 ## 9. Decisions (founder, 2026-12-07) and what is still open
@@ -188,3 +238,10 @@ model is needed. Air-gapped is not built unless this ruling is reversed.
   bytecode (level B, `bytenode`)**, built once in our CI, pushed to our private registry, each
   instance pulls the image. Because the client can reach the box, the compiled build is mandatory,
   not optional (§5). Terminology aligned: "Private Cloud" == the former "Private Isolated Cloud".
+- **2026-12-07 (hardened pipeline)** — Founder supplied research: bytenode alone is the weakest link
+  (View8, jscd decompile `.jsc`), so it is "no source files", not "logic hidden". §5 rewritten:
+  bundle → obfuscate (string encoding matters most) → bytenode → ship output only; pinned Node; secrets
+  never in code; licence checks inside compiled code in several places; signed self-hash at startup;
+  anti-debug; crown-jewel functions to a Rust/WASM native module. Limitations recorded:
+  `Function.prototype.toString` breaks (test the compiled build), rebuild per Node version + CPU arch,
+  frontend cannot use bytenode. P3 split into P3a pipeline / P3b hardening / P3c native module.
