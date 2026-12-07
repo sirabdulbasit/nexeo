@@ -245,3 +245,35 @@ model is needed. Air-gapped is not built unless this ruling is reversed.
   anti-debug; crown-jewel functions to a Rust/WASM native module. Limitations recorded:
   `Function.prototype.toString` breaks (test the compiled build), rebuild per Node version + CPU arch,
   frontend cannot use bytenode. P3 split into P3a pipeline / P3b hardening / P3c native module.
+
+## 11. Private Cloud deployment runbook (design, 2026-12-07; not built yet)
+
+**Same compiled image everywhere.** Per customer only the machine, their `.env` (client number,
+admin, DB password, encryption key, their own Google/LLM keys, URL) and their signed licence differ.
+Their data stays on their machine; only the code image comes from our registry. One image per CPU
+arch (x64 / arm64).
+
+| | Client's private cloud (their AWS/Azure/GCP) | Client's own server (their data centre) | VPS we buy |
+|---|---|---|---|
+| Who has root | Client (+ us, granted) | Client (+ us via their VPN / jump server) | Only us (strongest) |
+| Our access | SSH key, via their bastion if any | Their VPN / jump server | Direct |
+| HTTPS | Their domain; their load balancer cert or Let's Encrypt | Their domain; their cert or Let's Encrypt | Their domain → our VPS; Let's Encrypt |
+| Backups | Nightly DB dump to their storage (S3/Blob/GCS) | Nightly dump to a disk/share they name | Nightly dump to storage we hold for them |
+| Infra cost | Client's cloud bill | Client's hardware | Ours, inside their monthly price |
+
+**Client IT checklist:** Linux (Ubuntu 22.04/24.04), 4 vCPU / 16 GB / 100 GB SSD to start (estimate);
+Docker; **outbound** internet to the LLM/Google, our registry and our licence server; **inbound 443** for
+users and the apps; a domain name; access for our ops; their own Google/LLM keys.
+
+**Steps (identical at every customer):** 1. check machine + install Docker → 2. log in to our registry
+(per-customer credential), pull the image for their arch → 3. place `.env` + licence file (on their
+machine only, never in our repo) → 4. `docker compose up -d` → 5. `provision-isolated.sh` (schema, tenant,
+admin) → 6. HTTPS front → 7. hand-over: admin changes password; apps join with a start key, which carries
+the instance URL (T71) → 8. checks: health, licence heartbeat, test login, test assistant question.
+
+**Updates:** new tag → pull, migrate, restart. **Rollback:** previous tag. **Monitoring:** the monthly
+licence heartbeat also reports alive + version; it carries no client data.
+
+**Gaps to build (found while writing this):** HTTPS front proxy (stack serves plain HTTP 8080 today);
+nightly backup job; gateway container (only for clients using NLC/NMC); Kubernetes/Helm only if a client
+insists (standard = Docker Compose on one VM).
