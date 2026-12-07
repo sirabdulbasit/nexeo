@@ -1,28 +1,33 @@
-# Deployment Models — SaaS and Private Isolated Cloud
+# Deployment Models — Public Cloud (SaaS) and Private Cloud
 
-**Owner decision, 2026-12-07 (founder in this session):** Nexeo ships in **two editions**,
-kept in parallel, **priced differently**. SaaS is built and live. This document is the design
-and build plan for the second edition: **Private Isolated Cloud (on-prem style)**.
+**Owner decision, 2026-12-07 (founder in this session):** Nexeo ships in **two deployment
+strategies**, kept in parallel, **priced differently**:
 
-> Working assumption, stated for the founder to correct: "private isolated cloud" means an
-> **internet-connected, single-client, isolated instance** — one dedicated stack per client,
-> in the client's own cloud account OR a dedicated isolated tenancy we run for them. It is NOT
-> an air-gapped box with no internet. If a client truly needs air-gapped, that is a third,
-> more expensive case (see §7) and the licence/update design below changes.
+1. **Public Cloud (SaaS)** — the shared multi-tenant platform. Built and live today.
+2. **Private Cloud** — **built once, deployed as a COMPILED solution** to a dedicated single-client
+   environment. **The client has access to that environment**, so the **source code must be secured
+   by shipping compiled bytecode, never source** (§5). This is the edition this document builds.
+
+> "Private Cloud" (earlier called "Private Isolated Cloud") = one dedicated, **internet-connected**,
+> single-client stack, on the client's own cloud OR a VPS we buy for them. Air-gapped is ruled out
+> (§7 — the LLM is online). Because the client can reach the box, the compiled build is **mandatory**,
+> not optional.
 
 ---
 
-## 1. The two editions side by side
+## 1. The two strategies side by side
 
-| | **SaaS (built, live)** | **Private Isolated Cloud (to build)** |
+| | **Public Cloud (SaaS) — built, live** | **Private Cloud — to build** |
 |---|---|---|
-| Who hosts | We do, one shared platform | One isolated stack per client (their cloud or our isolated tenancy) |
+| Who hosts | We do, one shared platform | One dedicated stack per client (their cloud or a VPS we buy); **we operate it** |
+| Client access to the box | None | **Yes** — hence source must ship compiled (§5) |
 | Data | Many clients, one DB, separated by `client_number` | One client only; their own database; data never mixes with anyone |
 | Client's data worry | Answered by separation + encryption + contract | Answered by **physical isolation** — their data never leaves their instance |
-| Our code worry | None (client never gets the code) | **Real** — code runs on a machine closer to the client; see §4 and §5 |
-| Updates | We deploy centrally | We push to each instance from our registry |
-| Licence enforcement | `clientLicense` DB row (safe — we hold the DB) | **Signed offline licence** (DB row is not enough — client controls the DB) |
-| Billing | Per-seat monthly subscription | Annual licence + setup + support (see §6) |
+| Our code worry | None (client never gets the code) | **Real** — client can reach the box; answered by the compiled build (§5) |
+| Build | Continuous | **Build once** (our CI) → one compiled image → deploy to every private-cloud client |
+| Updates | We deploy centrally | We push a new image tag; each instance pulls it |
+| Licence enforcement | `clientLicense` DB row (safe — we hold the DB) | **Signed licence** (DB row is not enough — client controls the DB) |
+| Billing | Per-seat monthly subscription | Per-seat **monthly** (higher) + one-time setup (see §6) |
 
 ---
 
@@ -85,16 +90,28 @@ to make copying harder and riskier than paying. What we ship:
 
 1. **Licence contract** — bans copying, resale and reverse engineering; audit right; penalties.
    The primary protection in practice.
-2. **Compiled build, no source.** Today `server/dist` is plain readable JS. Ship a bundled +
-   minified (optionally bytecode-compiled) build so the delivered image contains **no working source
-   code** — only the runnable artifact. This is the core of the founder's choice.
-3. **Value is in updates** — a copied build goes stale within weeks; only licensed instances receive
-   improvements.
+2. **Compiled build, no source — method fixed 2026-12-07.**
+   - **Client (React):** already safe. Vite ships a minified, bundled blob — no readable source,
+     same as any website. No extra work.
+   - **Server (the IP):** today `server/dist` is plain readable JS. The private-cloud build is
+     **bundled (esbuild) then compiled to V8 bytecode (`bytenode`) — level B**. The delivered image
+     carries **bytecode only, no `.ts` and no readable `.js`**. (A single native binary — level C —
+     was considered and set aside: more fragile for marginal gain. Revisit only if a deal needs it.)
+   - Third-party `node_modules` and the Prisma engine ship as-is (open-source / binaries, not our IP).
+3. **Build once, deploy many.** The compiled image is built in **our CI** (never on a client box),
+   pushed to **our private registry**, and each private-cloud instance **pulls** it. The client
+   receives a sealed image, never a build context or source. Updates = a new tag they pull.
+4. **Value is in updates** — a copied image goes stale within weeks; only licensed instances pull
+   improvements, and the signed licence (§4) stops an unlicensed copy.
 
-Optional, not in the agreed scope (revisit only if a specific deal needs it):
-- Images pulled per-instance from our private registry with short-lived, licence-tied credentials.
-- Per-client build watermark for leak tracing.
-- Code escrow (neutral third party releases source only if we cease trading).
+Honest residual: bytecode can be reverse-engineered by a determined expert. So the compiled build is
+one layer; the protection is the **stack** — contract + compiled bytecode + we operate it + updates
+only from us. Where we deploy on a **VPS we buy**, we also hold host root and the client never touches
+the container (strongest); on the **client's own cloud** the client can reach the box, which is
+exactly why the bytecode (no readable source even if extracted) is mandatory there.
+
+Dropped from scope (revisit only if a specific deal needs it): per-client watermark; short-lived
+licence-tied registry credentials; code escrow.
 
 ## 6. Pricing (founder decisions 2026-12-07; numbers still to set)
 
@@ -125,7 +142,7 @@ model is needed. Air-gapped is not built unless this ruling is reversed.
 |---|---|---|
 | **P1** | ✅ **BUILT 2026-12-07.** `DEPLOYMENT_MODE` flag (`env.deploymentMode`/`isIsolated`, defaults to saas), `deploy/isolated/` stack (server + client/nginx + postgres + redis), `provisionIsolated.ts` + `provision-isolated.sh` (one tenant + admin, idempotent). Gateway image is a follow-up (noted in compose). No licence gate yet. | none — buildable now |
 | **P2** | Offline **signed-licence gate** (§4): sign/verify, boot check, seat enforcement from the file, online heartbeat + grace window. | §4 shape, §6 seat/price model |
-| **P3** | **Source protection** (§5): compiled/bundled build so the image carries no readable source. Watermark/registry dropped from scope. | decided — contract + compiled build |
+| **P3** | **Source protection** (§5): server built as esbuild bundle → `bytenode` V8 **bytecode** (level B); a compiled Dockerfile; CI builds once and pushes to our private registry; a compose variant that **pulls** the image (`image:`) instead of `build:`. Image carries no readable source. | decided — bytecode (B), build once + registry pull |
 | **P4** | **Update channel** + a runbook: provision, renew, update, deprovision an instance. We operate by default; client IT access only on request. | decided — our ops (client IT optional) |
 
 ## 9. Decisions (founder, 2026-12-07) and what is still open
@@ -165,3 +182,9 @@ model is needed. Air-gapped is not built unless this ruling is reversed.
   tenant + first admin, idempotent). Gateway container is a follow-up. tsc clean. Not deployed to
   the shared SaaS platform — these artifacts are inert there (flag defaults to saas). Next: P2
   signed-licence gate.
+- **2026-12-07 (two-strategy framing + compile method fixed)** — Founder: two strategies —
+  **Public Cloud (SaaS, live)** and **Private Cloud** (build once, deploy a compiled solution to a
+  dedicated environment the client can access; source secured). Locked: server compiled to **V8
+  bytecode (level B, `bytenode`)**, built once in our CI, pushed to our private registry, each
+  instance pulls the image. Because the client can reach the box, the compiled build is mandatory,
+  not optional (§5). Terminology aligned: "Private Cloud" == the former "Private Isolated Cloud".
