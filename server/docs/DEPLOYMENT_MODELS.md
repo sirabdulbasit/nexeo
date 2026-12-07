@@ -77,32 +77,39 @@ The SaaS `clientLicense` row works because **we** hold the database. On an isola
 
 ## 5. Protecting our source code
 
-Honest limit: **code that runs on a machine the client controls cannot be made uncopyable.** The
-goal is to make copying harder and far riskier than paying. Layers, strongest first:
+**Founder decision 2026-12-07: Contract + compiled build (no source code shipped).** Not the full
+registry-credential + watermark programme — that is dropped from scope (kept below as optional).
+
+Honest limit: code that runs on a machine the client controls cannot be made uncopyable; the aim is
+to make copying harder and riskier than paying. What we ship:
 
 1. **Licence contract** — bans copying, resale and reverse engineering; audit right; penalties.
-   This is the primary protection in practice.
-2. **Ship compiled, not readable.** Today `server/dist` is plain JS. Ship a bundled + minified
-   (and optionally bytecode-compiled) build so the delivered image is not the working source.
-3. **Images from our private registry**, pulled per-instance with short-lived credentials tied to
-   the licence — not a tarball the client keeps.
-4. **Per-client build watermark** so a leaked copy is traceable.
-5. **Value is in updates** — a copied build goes stale within weeks; only licensed instances pull
+   The primary protection in practice.
+2. **Compiled build, no source.** Today `server/dist` is plain readable JS. Ship a bundled +
+   minified (optionally bytecode-compiled) build so the delivered image contains **no working source
+   code** — only the runnable artifact. This is the core of the founder's choice.
+3. **Value is in updates** — a copied build goes stale within weeks; only licensed instances receive
    improvements.
-6. **Code escrow** (neutral third party releases source only if we cease trading) — reassures the
-   client without handing code over.
 
-## 6. Pricing (structure only — founder sets the numbers)
+Optional, not in the agreed scope (revisit only if a specific deal needs it):
+- Images pulled per-instance from our private registry with short-lived, licence-tied credentials.
+- Per-client build watermark for leak tracing.
+- Code escrow (neutral third party releases source only if we cease trading).
 
-- **SaaS:** per-seat **monthly** subscription (existing seat prices). Low entry, we carry infra.
-- **Private Isolated Cloud:** **annual licence** (seat-capped by the signed file) **+ one-time
-  setup/provisioning fee + annual support & updates**. Priced materially above SaaS per seat
-  because the client gets isolation and we carry per-instance operations and support.
-- **Air-gapped on-prem** (if offered, §7): highest tier — larger setup fee, stronger contract,
-  manual signed-bundle updates.
+## 6. Pricing (founder decisions 2026-12-07; numbers still to set)
+
+- **Both editions billed MONTHLY** (founder 7 Dec). The isolated edition is **not** an annual
+  licence — it is a monthly subscription, like SaaS, at a higher per-seat rate.
+- Monthly billing + an **online monthly licence heartbeat** fit together: the signed licence has a
+  short (≈monthly) expiry and is renewed each cycle by the heartbeat; it stops the instance if the
+  subscription lapses. This only works because the instances are internet-connected (§2 ops model).
+- **SaaS:** per-seat monthly subscription (existing seat prices). Low entry, we carry infra.
+- **Private Isolated Cloud:** per-seat **monthly** subscription, higher than SaaS, plus a
+  **one-time setup/provisioning fee** (stand-up of the dedicated stack). Higher because the client
+  gets isolation and we carry per-instance ops + support.
 - Infra cost per isolated instance feeds the **$20/user/month hard ceiling** (see
   `nexeo-cost-target`): the isolated price must clear its own infra, so the ceiling is computed
-  per instance, not shared.
+  **per instance**, not shared. A dedicated VPS we buy for a client is a per-instance infra line.
 
 ## 7. Air-gapped (not in scope unless the founder asks)
 
@@ -118,20 +125,31 @@ separate, costed engagement.
 |---|---|---|
 | **P1** | `DEPLOYMENT_MODE` flag + full-stack compose (client + gateway images) + `provision-isolated.sh` for one client. No licence gate yet. | none — buildable now |
 | **P2** | Offline **signed-licence gate** (§4): sign/verify, boot check, seat enforcement from the file, online heartbeat + grace window. | §4 shape, §6 seat/price model |
-| **P3** | **Source protection** (§5): compiled/bundled build, private-registry pull, watermark. | how far to go (contract-only vs compiled vs registry) |
-| **P4** | **Update channel** + a runbook: provision, renew, update, deprovision an instance. | who operates it (us vs client IT) |
+| **P3** | **Source protection** (§5): compiled/bundled build so the image carries no readable source. Watermark/registry dropped from scope. | decided — contract + compiled build |
+| **P4** | **Update channel** + a runbook: provision, renew, update, deprovision an instance. We operate by default; client IT access only on request. | decided — our ops (client IT optional) |
 
-## 9. Open decisions (needed from the founder)
+## 9. Decisions (founder, 2026-12-07) and what is still open
 
-1. **Who runs the isolated instance** — our ops team, or the client's IT? (Changes P4 and support pricing.)
-2. **Client's own cloud, or an isolated tenancy we run?** (Changes networking, registry access, who holds root.)
-3. **Internet-connected (assumed) or any air-gapped clients?** (Air-gapped = §7, separate build.)
-4. **Source-protection depth:** contract-only, or contract + compiled build, or the full registry + watermark?
-5. **Pricing numbers:** isolated annual licence, setup fee, support %. Structure is in §6.
+**Decided:**
+1. **Operations:** **our ops team runs it** by default; the client's IT gets access **only if the
+   customer insists**. Support pricing assumes our ops.
+2. **Where:** **the client's own cloud OR a separate VPS we buy for the client**, chosen per deal.
+   A bought VPS is a per-instance infra cost line (§6).
+3. **Source protection:** **contract + compiled build (no source shipped).** Watermark/registry
+   out of scope (§5).
+4. **Pricing:** **monthly** for both editions; isolated is a higher monthly per-seat + a one-time
+   setup fee (§6).
+
+**Still open:**
+- **Air-gapped?** Do any customers demand a fully offline (no-internet) server? If "no / not now,"
+  §7 is dropped and we build only the internet-connected design. *(Awaiting founder.)*
+- **Pricing numbers:** the isolated monthly per-seat rate and the setup fee. Structure set in §6.
 
 ## 10. Change log
 
-- **2026-12-07** — created. Founder: keep both editions, price differently, build the private
+- **2026-12-07 (created)** — Founder: keep both editions, price differently, build the private
   isolated cloud edition next. Design grounded in the existing Dockerfile/compose, seat
-  licensing, tenant bootstrap, and T71 per-client keys. Nothing built yet; P1 is buildable now,
-  P2–P4 wait on §9.
+  licensing, tenant bootstrap, and T71 per-client keys. Nothing built yet.
+- **2026-12-07 (decisions)** — Founder answered §9: our ops by default (client IT optional);
+  client cloud or a VPS we buy; contract + compiled build (no source, watermark/registry dropped);
+  monthly billing both editions. Open: air-gapped yes/no, and the price numbers. P1 buildable now.
