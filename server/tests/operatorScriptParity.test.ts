@@ -98,6 +98,9 @@ const INVENTORY = [
  * exhaustive and a NEW script cannot join either group silently.
  */
 const UNTRIAGED_STILL_EMITTED = [
+  // Private Cloud P1 (2026-12-07): creates the one tenant and first admin of an isolated instance. Emitted on purpose
+  // (the instance runs `node dist/scripts/provisionIsolated.js`); refuses to run unless DEPLOYMENT_MODE=isolated.
+  'provisionIsolated',
   // Wiki standard structure (2026-11-25): one-off, repeat-safe; lands integration rows as Wiki sources.
   'wikiLandIntegrationSources',
   'applyPendingMigrations', 'auditHardcodedBrainReplies', 'auditPerModelTenantScope',

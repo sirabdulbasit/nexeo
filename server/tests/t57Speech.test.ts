@@ -26,7 +26,7 @@ vi.mock('../src/db/prisma', () => ({
 const auditFn = vi.fn();
 vi.mock('../src/services/auditLogService', () => ({ audit: (...a: any[]) => auditFn(...a) }));
 
-import { DEFAULT_SPEECH_KEY_FILE, GEMINI_HEAR_MODELS, HEAR_INSTRUCTION, HEAR_SERVICE, MAX_AUDIO_BYTES, peakOf, SPEECH_AUDIENCE, STT_SERVICE, TOKEN_TTL_S, hintsOf, languagesOf, runSpeechOp, speechAccount, HEAR_MODEL, HEAR_TIMING, TTS_SERVICE, TTS_USD_PER_CHAR } from '../src/services/suzi/suziSpeech';
+import { DEFAULT_SPEECH_KEY_FILE, DEVICE_GEMINI_HEAR_SERVICE, GEMINI_HEAR_USD_PER_REQUEST, GEMINI_HEAR_USD_PER_SECOND, GEMINI_HEAR_MODELS, HEAR_INSTRUCTION, HEAR_SERVICE, MAX_AUDIO_BYTES, peakOf, SPEECH_AUDIENCE, STT_SERVICE, TOKEN_TTL_S, hintsOf, languagesOf, runSpeechOp, speechAccount, HEAR_MODEL, HEAR_TIMING, TTS_SERVICE, TTS_USD_PER_CHAR } from '../src/services/suzi/suziSpeech';
 import { act } from '../src/services/suzi/suziAct';
 
 const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -99,7 +99,18 @@ describe('usage', () => {
     const args = exec.mock.calls[0];
     expect(args[0]).toContain('ON CONFLICT (client_number, source_key) DO NOTHING');
     expect(args.slice(1)).toEqual(['T', 2, STT_SERVICE, 3.2, expect.any(Number), '2026-11-28', 'dev-1', 'stt:2:k-1']);
-    expect(query.mock.calls[0].slice(1)).toEqual(['T', 2, STT_SERVICE, '2026-11-28', HEAR_SERVICE]);
+    expect(query.mock.calls[0].slice(1)).toEqual(['T', 2, STT_SERVICE, '2026-11-28', HEAR_SERVICE, DEVICE_GEMINI_HEAR_SERVICE]);
+  });
+  it('engine (founder 8 Dec): "gemini" seconds go under their own priced service and count toward the same cap; absent = stt; another value is refused', async () => {
+    await runSpeechOp('T', 2, 'speech.used', { seconds: 5, requests: 2, engine: 'gemini' }, signed, { env });
+    expect(exec).toHaveBeenCalledTimes(1);
+    expect(exec.mock.calls[0].slice(1)).toEqual(['T', 2, DEVICE_GEMINI_HEAR_SERVICE, 5, 5 * GEMINI_HEAR_USD_PER_SECOND + 2 * GEMINI_HEAR_USD_PER_REQUEST, '2026-11-28', 'dev-1', 'hear:2:k-1']);
+    exec.mockClear();
+    await runSpeechOp('T', 2, 'speech.used', { seconds: 5, requests: 1, engine: 'stt' }, signed, { env });
+    expect(exec.mock.calls[0][3]).toBe(STT_SERVICE);
+    exec.mockClear();
+    expect(await runSpeechOp('T', 2, 'speech.used', { seconds: 5, engine: 'whisper' }, signed, { env })).toMatchObject({ ok: false, error: 'bad_engine' });
+    expect(exec).not.toHaveBeenCalled();
   });
   it('T71: chars sent to Text-to-Speech are counted beside the seconds, under their own service; none means no row', async () => {
     await runSpeechOp('T', 2, 'speech.used', { seconds: 2, requests: 1, chars: 120 }, signed, { env });
@@ -238,7 +249,7 @@ describe('T59: the relay hears through Gemini first (engine "gemini")', () => {
   it('one cap for both engines: the month counts Speech-to-Text and relay seconds of his devices', async () => {
     await runSpeechOp('T', 2, 'speech.token', {}, signed, { env });
     const [sql, ...args] = query.mock.calls[0];
-    expect(sql).toContain("part = 'device' AND service IN ($3, $5)");
-    expect(args).toEqual(['T', 2, STT_SERVICE, '2026-11-28', HEAR_SERVICE]);
+    expect(sql).toContain("part = 'device' AND service IN ($3, $5, $6)");
+    expect(args).toEqual(['T', 2, STT_SERVICE, '2026-11-28', HEAR_SERVICE, DEVICE_GEMINI_HEAR_SERVICE]);
   });
 });

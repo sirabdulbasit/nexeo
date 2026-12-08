@@ -227,13 +227,13 @@ function AddPhone({ onAdded }) {
 const SPEECH = [['stt', 'Speech-to-Text'], ['tts', 'Text-to-Speech'], ['chirp', 'Chirp']];
 function SpeechKeys() {
   const [st, setSt] = useState(null); // { keys, canEdit }
-  const [form, setForm] = useState({ stt: '', tts: '', chirp: '' });
+  const [form, setForm] = useState({ stt: '', tts: '', chirp: '', hear: '', hearModel: '' });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
   useEffect(() => { getSpeechKeys().then(setSt).catch((e) => setMsg({ ok: false, text: errorText(e) })); }, []);
   const save = async (body, done) => {
     setBusy(true); setMsg(null);
-    try { setSt(await saveSpeechKeys(body)); setForm({ stt: '', tts: '', chirp: '' }); setMsg({ ok: true, text: done }); }
+    try { setSt(await saveSpeechKeys(body)); setForm({ stt: '', tts: '', chirp: '', hear: '', hearModel: '' }); setMsg({ ok: true, text: done }); }
     catch (e) { setMsg({ ok: false, text: errorText(e) }); } finally { setBusy(false); }
   };
   if (!st) return msg ? <section className="settings-section"><h2>Speech keys</h2><div style={{ fontSize: 12, color: 'var(--s-fca5a5)' }}>{msg.text}</div></section> : null;
@@ -262,6 +262,22 @@ function SpeechKeys() {
             </div>
           );
         })}
+        {/* Founder 8 Dec 2026: the phone hears with Gemini directly, as the laptop does. A Gemini key of its own:
+            the Speech-to-Text key is refused by Gemini. Without it the phone stays on Speech-to-Text. */}
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ width: 120, flex: '0 0 120px', fontSize: 13 }}>Hearing (Gemini)</span>
+          <span style={{ fontSize: 12, color: st.hear?.set ? 'var(--s-4ade80)' : 'var(--s-f59e0b)', width: 300, flex: '0 0 300px' }}>
+            {st.hear?.set ? `● set (ends ${st.hear.ends}), model ${st.hear.model}` : '○ not set: the phone hears with Speech-to-Text'}
+          </span>
+          {st.canEdit && (
+            <>
+              <input type="password" autoComplete="off" placeholder="Paste a Gemini API key" value={form.hear}
+                onChange={(e) => setForm({ ...form, hear: e.target.value })} style={{ flex: '1 1 220px', minWidth: 0 }} />
+              <input type="text" autoComplete="off" placeholder={`Model (now ${st.hear?.model ?? 'gemini-2.5-flash'})`} value={form.hearModel}
+                onChange={(e) => setForm({ ...form, hearModel: e.target.value })} style={{ flex: '0 1 200px', minWidth: 0 }} />
+            </>
+          )}
+        </div>
       </div>
       {st.canEdit && (
         <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>

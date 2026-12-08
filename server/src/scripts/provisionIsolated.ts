@@ -34,6 +34,11 @@ function required(name: string): string {
 }
 
 async function main() {
+  // Only ever on a Private Cloud instance: on the shared platform this would create a tenant and an admin by accident.
+  if (process.env.DEPLOYMENT_MODE !== 'isolated') {
+    console.error('[provision-isolated] refused: DEPLOYMENT_MODE is not "isolated" (this script runs only on a Private Cloud instance)');
+    process.exit(1);
+  }
   const clientNumber = required('ISOLATED_CLIENT_NUMBER');
   const clientName = required('ISOLATED_CLIENT_NAME');
   const adminEmail = required('ISOLATED_ADMIN_EMAIL');

@@ -6,7 +6,9 @@
  *        A self-signed JWT, audience https://speech.googleapis.com/ only (Google refuses it on every other API),
  *        15 minutes, signed with the SPEECH-ONLY service account (SPEECH_SA_KEY_FILE), never Nexeo's main account.
  *        The device calls Google directly with `Authorization: Bearer <token>`, so her reply keeps the 2 s target.
- *   speech.used  {seconds, requests}     -> {month_seconds, quota_left_s}  counted per user and device per month.
+ *   speech.used  {seconds, requests, engine?}  -> {month_seconds, quota_left_s}  counted per user and device per month.
+ *        engine "gemini" (founder 8 Dec 2026): the device heard with its own Gemini key (device.config `hear`); the
+ *        seconds are priced here, because that call is not in Nexeo's model record. Absent or "stt" = Speech-to-Text.
  *   speech.hear  {audio, languages?, hint?, engine?} -> {text, language, ms, engine}  the relay. engine "gemini" (link T59,
  *        founder 28 Nov "yes SMC should hear like SLC"; T59b both AGREE 3 Dec): Gemini (HEAR_MODEL) writes his words
  *        down, up to 3.5 s; Speech-to-Text (SPEECH_MODEL) starts alongside at 2.5 s; the first answer with text wins;
@@ -37,6 +39,12 @@ const MAX_LANGS = 4; // Google: one main language and up to 3 others
 /** Google Speech-to-Text, standard model: about $0.016 a minute, billed per second (pricing page, 28 Nov 2026). */
 export const STT_USD_PER_SECOND = 0.016 / 60;
 export const STT_SERVICE = 'google_stt_seconds';
+/** A device hearing with Gemini directly (founder 8 Dec 2026). An estimate until the bill confirms it: about 32 audio
+ *  tokens a second at Gemini 2.5 Flash's audio rate ($1.00 a million), plus per request the instruction (about 123
+ *  tokens in at $0.30 a million) and the answer (about 20 out at $2.50 a million). Measured 28 Nov (T59). */
+export const DEVICE_GEMINI_HEAR_SERVICE = 'device_gemini_hearing_seconds';
+export const GEMINI_HEAR_USD_PER_SECOND = (32 * 1.0) / 1e6;
+export const GEMINI_HEAR_USD_PER_REQUEST = (123 * 0.30 + 20 * 2.5) / 1e6;
 /** Google refuses latest_short and latest_long when Urdu (ur-PK) is the main language. command_and_search takes every
  *  language order and read 3 of 3 test sentences (Urdu and English) right in about 1 s (live test 28 Nov 2026). */
 export const SPEECH_MODEL = 'command_and_search';
@@ -103,9 +111,9 @@ export function mintSpeechJwt(acct: SpeechAccount, nowS: number): { token: strin
 export async function monthSeconds(clientNumber: string, userId: number, today: string): Promise<number> {
   const rows: any[] = await prisma.$queryRawUnsafe(
     `SELECT COALESCE(SUM(units), 0)::float AS s FROM consumption_events
-      WHERE client_number = $1 AND user_id = $2 AND part = 'device' AND service IN ($3, $5)
+      WHERE client_number = $1 AND user_id = $2 AND part = 'device' AND service IN ($3, $5, $6)
         AND day >= date_trunc('month', $4::date)::date AND day <= $4::date`,
-    clientNumber, userId, STT_SERVICE, today, HEAR_SERVICE,
+    clientNumber, userId, STT_SERVICE, today, HEAR_SERVICE, DEVICE_GEMINI_HEAR_SERVICE,
   );
   return Number(rows?.[0]?.s) || 0;
 }
@@ -114,7 +122,10 @@ async function recordSeconds(clientNumber: string, userId: number, seconds: numb
   service: string = STT_SERVICE): Promise<void> {
   // A Gemini hearing's money is already in llm_spend (every Gemini call is recorded there), so its row here carries
   // the seconds for the cap and $0, never the cost twice.
-  const usd = service === STT_SERVICE ? seconds * STT_USD_PER_SECOND : 0;
+  // A device's own Gemini hearing is NOT in llm_spend (the device called Google itself), so it is priced here.
+  const usd = service === STT_SERVICE ? seconds * STT_USD_PER_SECOND
+    : service === DEVICE_GEMINI_HEAR_SERVICE ? seconds * GEMINI_HEAR_USD_PER_SECOND + requests * GEMINI_HEAR_USD_PER_REQUEST
+    : 0;
   await prisma.$executeRawUnsafe(
     `INSERT INTO consumption_events (client_number, user_id, part, service, unit, units, est_usd, measured, day, device_id, source_key)
      VALUES ($1, $2, 'device', $3, 'seconds', $4, $5, true, $6::date, $7, $8)
@@ -221,7 +232,11 @@ export async function runSpeechOp(clientNumber: string, userId: number, op: stri
     // they sent to Text-to-Speech. Numbers only; safe to resend by the same idempotency_key.
     const chars = a.chars === undefined ? 0 : Number(a.chars);
     if (!Number.isFinite(chars) || chars < 0 || chars > 5_000_000) return fail('bad_chars', 'chars is 0 to 5000000');
-    await recordSeconds(clientNumber, userId, Math.round(seconds * 1000) / 1000, requests, today, deviceId, `stt:${userId}:${key}`);
+    // The engine that heard (both AGREE 8 Dec): absent means Speech-to-Text, so older reports stay valid.
+    const engine = a.engine === undefined ? 'stt' : a.engine;
+    if (engine !== 'stt' && engine !== 'gemini') return fail('bad_engine', 'engine is "gemini" or "stt"');
+    if (engine === 'gemini') await recordSeconds(clientNumber, userId, Math.round(seconds * 1000) / 1000, requests, today, deviceId, `hear:${userId}:${key}`, DEVICE_GEMINI_HEAR_SERVICE);
+    else await recordSeconds(clientNumber, userId, Math.round(seconds * 1000) / 1000, requests, today, deviceId, `stt:${userId}:${key}`);
     if (chars > 0) await recordChars(clientNumber, userId, Math.floor(chars), today, deviceId, `tts:${userId}:${key}`);
     const used = await monthSeconds(clientNumber, userId, today);
     const cap = monthlyCapSeconds(env);

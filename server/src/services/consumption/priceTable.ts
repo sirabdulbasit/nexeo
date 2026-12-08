@@ -36,6 +36,9 @@ export const DESKTOP_SERVICES: Record<string, { unit: string; usdPerUnit: number
   voice_characters: { unit: 'characters', usdPerUnit: 30 / 1e6, measured: true },
   // ~32 audio tokens a second on Flash-Lite: the seconds are measured, the tokens estimated.
   hearing_seconds: { unit: 'seconds', usdPerUnit: (32 * FLASH_LITE.in) / 1e6, measured: false },
+  // A device hearing with its own Gemini key (founder 8 Dec 2026): 32 audio tokens a second at 2.5 Flash's audio
+  // rate ($1.00 a million). The per-request part is added where the report is recorded (suziSpeech).
+  device_gemini_hearing_seconds: { unit: 'seconds', usdPerUnit: (32 * 1.0) / 1e6, measured: false },
   meeting_audio_seconds: { unit: 'seconds', usdPerUnit: (32 * FLASH_LITE.in) / 1e6, measured: false },
   // ~4 characters a token, priced at the output rate as the safe side.
   meeting_writing_characters: { unit: 'characters', usdPerUnit: (FLASH_LITE.out / 4) / 1e6, measured: false },

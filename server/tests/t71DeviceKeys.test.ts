@@ -30,7 +30,7 @@ vi.mock('../src/services/configService', () => ({
   deleteConfig: async (c: string, k: string) => { config.delete(`${c}:${k}`); },
 }));
 
-import { DEVICE_KEY_OPS, copyAppKeysToClient, isEncPubkey, isSealed, runDeviceKeyOp, setClientSpeechKeys, speechKeyStatus } from '../src/services/suzi/suziDeviceKeys';
+import { DEFAULT_DEVICE_HEAR_MODEL, DEVICE_KEY_OPS, copyAppKeysToClient, hearStatus, isEncPubkey, isSealed, runDeviceKeyOp, setClientHear, setClientSpeechKeys, speechKeyStatus } from '../src/services/suzi/suziDeviceKeys';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't71-'));
 const appFile = path.join(dir, 'keys.json');
@@ -57,11 +57,30 @@ describe('T71 the gate', () => {
 
 describe('T71 device.config', () => {
   it('one app key serves all three, and all three fields are answered', async () => {
-    expect(await run('device.config', {})).toEqual({ ok: true, item: { stt: { key: APP }, tts: { key: APP }, chirp: { key: APP }, source: 'app' } });
+    expect(await run('device.config', {})).toEqual({ ok: true, item: { stt: { key: APP }, tts: { key: APP }, chirp: { key: APP }, source: 'app', hear: null } });
+  });
+  it('hear (founder 8 Dec): null until an admin sets a Gemini key; then {provider, key, model}; never the Speech-to-Text key', async () => {
+    const HEAR = 'gem-key-222222222222222222222222';
+    expect(((await run('device.config', {})) as any).item.hear).toBeNull();
+    expect(await hearStatus('T')).toEqual({ set: false, ends: null, model: DEFAULT_DEVICE_HEAR_MODEL });
+    expect(await setClientHear('T', { key: 'short' })).toMatchObject({ ok: false });
+    expect(await setClientHear('T', { model: 'gpt-4' })).toMatchObject({ ok: false });
+    await setClientHear('T', { key: HEAR });
+    expect(((await run('device.config', {})) as any).item.hear).toEqual({ provider: 'gemini', key: HEAR, model: DEFAULT_DEVICE_HEAR_MODEL });
+    await setClientHear('T', { model: 'gemini-3.1-flash-lite' });
+    expect(((await run('device.config', {})) as any).item.hear).toEqual({ provider: 'gemini', key: HEAR, model: 'gemini-3.1-flash-lite' });
+    const st = await hearStatus('T');
+    expect(st).toEqual({ set: true, ends: HEAR.slice(-4), model: 'gemini-3.1-flash-lite' });
+    expect(JSON.stringify(st)).not.toContain(HEAR);
+    // another client never sees it; '' removes the key and the model goes back to the app default
+    expect((await runDeviceKeyOp('OTHER', 2, 'device.config', {}, signed('laptop'), deps) as any).item.hear).toBeNull();
+    await setClientHear('T', { key: '', model: '' });
+    expect(((await run('device.config', {})) as any).item.hear).toBeNull();
+    expect((await hearStatus('T')).model).toBe(DEFAULT_DEVICE_HEAR_MODEL);
   });
   it("the client's own key wins where set; the rest stay the app's", async () => {
     expect(await setClientSpeechKeys('T', { tts: OWN })).toEqual({ ok: true });
-    expect(await run('device.config', {})).toEqual({ ok: true, item: { stt: { key: APP }, tts: { key: OWN }, chirp: { key: APP }, source: 'mixed' } });
+    expect(await run('device.config', {})).toEqual({ ok: true, item: { stt: { key: APP }, tts: { key: OWN }, chirp: { key: APP }, source: 'mixed', hear: null } });
   });
   it('copied to the client: the keys are the client\'s own and survive a change of the app\'s', async () => {
     expect(await copyAppKeysToClient('T', env)).toEqual({ ok: true, copied: 3 });
@@ -78,7 +97,7 @@ describe('T71 device.config', () => {
   it('Chirp with no key of its own uses the Speech-to-Text key (founder 3 Dec: STT and TTS set, Chirp empty)', async () => {
     fs.writeFileSync(appFile, JSON.stringify({}));
     await setClientSpeechKeys('T', { stt: OWN, tts: OWN });
-    expect(await run('device.config', {})).toEqual({ ok: true, item: { stt: { key: OWN }, tts: { key: OWN }, chirp: { key: OWN }, source: 'client' } });
+    expect(await run('device.config', {})).toEqual({ ok: true, item: { stt: { key: OWN }, tts: { key: OWN }, chirp: { key: OWN }, source: 'client', hear: null } });
     expect((await speechKeyStatus('T', env)).chirp).toEqual({ set: true, source: 'stt', ends: OWN.slice(-4) });
     await setClientSpeechKeys('T', { stt: '' });
     expect(await run('device.config', {})).toMatchObject({ ok: false, error: 'not_set_up' });

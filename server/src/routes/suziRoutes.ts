@@ -17,7 +17,7 @@ import {
   SUZI_KEY_VALIDITY_DAYS, SuziGatewayError, SuziNotConfiguredError, createApiKey, createStartKey, disconnectDevice, listDevices,
   type SuziKeyValidity, type SuziOwner,
 } from '../services/suzi/gatewayAdminClient';
-import { copyAppKeysToClient, setClientSpeechKeys, speechKeyStatus } from '../services/suzi/suziDeviceKeys';
+import { copyAppKeysToClient, hearStatus, setClientHear, setClientSpeechKeys, speechKeyStatus } from '../services/suzi/suziDeviceKeys';
 import { INSTALLER_OS, InstallerUnavailable, installerInfo, issueLink, type InstallerOs } from '../services/suzi/suziInstaller';
 
 const router = Router();
@@ -129,7 +129,8 @@ router.post('/start-key', keyLimiter, async (req: Request, res: Response) => {
 const mayConfigure = (req: Request) => ['SA', 'AD'].includes((req as any).user?.userType);
 router.get('/speech-keys', async (req: Request, res: Response) => {
   try {
-    res.json({ keys: await speechKeyStatus(ownerOf(req).clientNumber), canEdit: mayConfigure(req) });
+    const clientNumber = ownerOf(req).clientNumber;
+    res.json({ keys: await speechKeyStatus(clientNumber), hear: await hearStatus(clientNumber), canEdit: mayConfigure(req) });
   } catch (err) {
     fail(res, err);
   }
@@ -144,7 +145,12 @@ router.put('/speech-keys', keyLimiter, async (req: Request, res: Response) => {
       ? await copyAppKeysToClient(clientNumber)
       : await setClientSpeechKeys(clientNumber, { stt: b.stt, tts: b.tts, chirp: b.chirp });
     if (!out.ok) { res.status(400).json({ error: out.error }); return; }
-    res.json({ keys: await speechKeyStatus(clientNumber), canEdit: true });
+    // The hearing key (Gemini) and its model: the client's own only, saved beside the speech keys.
+    if (b.copyFromApp !== true && (typeof b.hear === 'string' || typeof b.hearModel === 'string')) {
+      const h = await setClientHear(clientNumber, { key: b.hear, model: b.hearModel });
+      if (!h.ok) { res.status(400).json({ error: h.error }); return; }
+    }
+    res.json({ keys: await speechKeyStatus(clientNumber), hear: await hearStatus(clientNumber), canEdit: true });
   } catch (err) {
     fail(res, err);
   }

@@ -5,7 +5,9 @@
  * other. Same for LLM (where NMC will use key of NLC)." So Nexeo hands each device the client's speech keys once it
  * has signed in, and carries the AI key between two devices of one user as a blob it cannot open.
  *
- *   device.config      {}                       -> {stt:{key}, tts:{key}, chirp:{key}, source}   callable at any time
+ *   device.config      {}                       -> {stt:{key}, tts:{key}, chirp:{key}, source, hear}   callable at any time
+ *                      hear = {provider:'gemini', key, model} | null (founder 8 Dec 2026: the phone hears with Gemini
+ *                      directly, as the laptop does; always answered, null until an admin sets the key)
  *   device.enckey.put  {enc_pubkey}             -> {device_id, registered, replaced}   the device's X25519 public key
  *   device.keys        {}                       -> [{device_id, enc_pubkey, since, name, os}]    his own devices only
  *   device.secret.put  {device_id, sealed}      -> {stored}                  sealed for another device of the same user
@@ -34,6 +36,46 @@ export type SpeechKeys = Record<SpeechKeyKind, string>;
 export const DEFAULT_APP_KEYS_FILE = '/root/secrets/nexeo-device-speech-keys.json';
 export const MAX_SEALED_CHARS = 8 * 1024;
 const configKey = (k: SpeechKeyKind) => `device_speech_${k}_key`;
+
+/** The hearing key (founder 8 Dec 2026, NMC AGREE): a Gemini key the device hears with directly. The client's own
+ *  only: the Speech-to-Text key is refused by Gemini (checked 8 Dec), so it is never used in its place. */
+export const HEAR_KEY_CONFIG = 'device_hear_gemini_key';
+export const HEAR_MODEL_CONFIG = 'device_hear_gemini_model';
+/** The app default: the model the T59 measurements chose (Urdu kept in Urdu script). An admin can set another. */
+export const DEFAULT_DEVICE_HEAR_MODEL = 'gemini-2.5-flash';
+export const looksLikeHearModel = (v: string) => /^gemini-[a-z0-9.-]{1,40}$/.test(v);
+export type HearConfig = { provider: 'gemini'; key: string; model: string };
+
+export async function hearConfigFor(clientNumber: string): Promise<HearConfig | null> {
+  const key = clean(await getConfig(clientNumber, HEAR_KEY_CONFIG).catch(() => null));
+  if (!key) return null;
+  const model = clean(await getConfig(clientNumber, HEAR_MODEL_CONFIG).catch(() => null));
+  return { provider: 'gemini', key, model: looksLikeHearModel(model) ? model : DEFAULT_DEVICE_HEAR_MODEL };
+}
+
+/** For the Settings screen: never the key. */
+export async function hearStatus(clientNumber: string): Promise<{ set: boolean; ends: string | null; model: string }> {
+  const h = await hearConfigFor(clientNumber);
+  const model = clean(await getConfig(clientNumber, HEAR_MODEL_CONFIG).catch(() => null));
+  return { set: !!h, ends: h ? h.key.slice(-4) : null, model: h?.model ?? (looksLikeHearModel(model) ? model : DEFAULT_DEVICE_HEAR_MODEL) };
+}
+
+/** A key sets it, '' removes it, undefined leaves it. The same for the model ('' = the app default again). */
+export async function setClientHear(clientNumber: string, v: { key?: unknown; model?: unknown }): Promise<{ ok: true } | { ok: false; error: string }> {
+  const key = typeof v.key === 'string' ? v.key.trim() : undefined;
+  const model = typeof v.model === 'string' ? v.model.trim() : undefined;
+  if (key && !looksLikeKey(key)) return { ok: false, error: 'The hearing key does not look like a key' };
+  if (model && !looksLikeHearModel(model)) return { ok: false, error: 'The hearing model is a Gemini model id, for example gemini-2.5-flash' };
+  if (key !== undefined) {
+    if (key) await setConfig(clientNumber, HEAR_KEY_CONFIG, key, true, "The client's own Gemini key its devices hear with (founder 8 Dec 2026)");
+    else await deleteConfig(clientNumber, HEAR_KEY_CONFIG).catch(() => undefined);
+  }
+  if (model !== undefined) {
+    if (model) await setConfig(clientNumber, HEAR_MODEL_CONFIG, model, false, 'The Gemini model the devices hear with');
+    else await deleteConfig(clientNumber, HEAR_MODEL_CONFIG).catch(() => undefined);
+  }
+  return { ok: true };
+}
 
 type Result = { ok: true; item: unknown } | { ok: false; error: string; detail?: string };
 const fail = (error: string, detail?: string): Result => ({ ok: false, error, ...(detail ? { detail } : {}) });
@@ -159,7 +201,7 @@ export async function runDeviceKeyOp(clientNumber: string, userId: number, op: s
   if (op === 'device.config') {
     const got = await speechKeysFor(clientNumber, deps.env);
     if (!got) return fail('not_set_up', 'the speech keys are not configured at Nexeo yet');
-    return { ok: true, item: { stt: { key: got.keys.stt }, tts: { key: got.keys.tts }, chirp: { key: got.keys.chirp }, source: got.source } };
+    return { ok: true, item: { stt: { key: got.keys.stt }, tts: { key: got.keys.tts }, chirp: { key: got.keys.chirp }, source: got.source, hear: await hearConfigFor(clientNumber) } };
   }
 
   if (op === 'device.enckey.put') {
