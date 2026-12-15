@@ -41,8 +41,9 @@ const configKey = (k: SpeechKeyKind) => `device_speech_${k}_key`;
  *  only: the Speech-to-Text key is refused by Gemini (checked 8 Dec), so it is never used in its place. */
 export const HEAR_KEY_CONFIG = 'device_hear_gemini_key';
 export const HEAR_MODEL_CONFIG = 'device_hear_gemini_model';
-/** The app default: the model the T59 measurements chose (Urdu kept in Urdu script). An admin can set another. */
-export const DEFAULT_DEVICE_HEAR_MODEL = 'gemini-2.5-flash';
+/** The app default. 15 Dec 2026 (DEF-546): Google answers 404 for gemini-2.5-flash on a new key ("no longer available to
+ *  new users") and names gemini-3.5-flash-lite, which answered 200 with the client's key. An admin can set another. */
+export const DEFAULT_DEVICE_HEAR_MODEL = 'gemini-3.5-flash-lite';
 export const looksLikeHearModel = (v: string) => /^gemini-[a-z0-9.-]{1,40}$/.test(v);
 export type HearConfig = { provider: 'gemini'; key: string; model: string };
 
@@ -65,7 +66,7 @@ export async function setClientHear(clientNumber: string, v: { key?: unknown; mo
   const key = typeof v.key === 'string' ? v.key.trim() : undefined;
   const model = typeof v.model === 'string' ? v.model.trim() : undefined;
   if (key && !looksLikeKey(key)) return { ok: false, error: 'The hearing key does not look like a key' };
-  if (model && !looksLikeHearModel(model)) return { ok: false, error: 'The hearing model is a Gemini model id, for example gemini-2.5-flash' };
+  if (model && !looksLikeHearModel(model)) return { ok: false, error: 'The hearing model is a Gemini model id, for example gemini-3.5-flash-lite' };
   if (key !== undefined) {
     if (key) await setConfig(clientNumber, HEAR_KEY_CONFIG, key, true, "The client's own Gemini key its devices hear with (founder 8 Dec 2026)");
     else await deleteConfig(clientNumber, HEAR_KEY_CONFIG).catch(() => undefined);
