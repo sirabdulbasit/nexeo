@@ -19,6 +19,19 @@ import { getConfig } from './configService';
 const INVITE_EXPIRY_DAYS = 7;
 
 /**
+ * DEF-547 (19 Dec 2026): what a failed send means, in words an admin can act on. The mail server's own line is kept at
+ * the end. 535 = the mailbox refused the sign-in: nothing in Nexeo can repair that, the saved password has to change.
+ */
+export function mailFailureText(err: any, mailbox: string): string {
+  const raw = String(err?.message || err || 'unknown error');
+  if (err?.responseCode === 535 || err?.code === 'EAUTH' || /\b535\b|Invalid login|Authentication unsuccessful/i.test(raw)) {
+    return `The email was not sent. The mail server refused the sign-in of ${mailbox || 'the sending mailbox'}: its password is no longer accepted, or sending through SMTP is switched off for it. `
+      + `Save a working password in Client Configuration, Email/SMTP, press Test, then send the invite again. Mail server said: ${raw}`;
+  }
+  return `Failed to send email: ${raw}`;
+}
+
+/**
  * Get SMTP transporter for a specific client (reads from their system_config).
  */
 export async function getClientTransporter(clientNumber: string): Promise<nodemailer.Transporter> {
@@ -51,7 +64,7 @@ export async function sendInvitation(userId: number, clientNumber: string, baseU
 
   await prisma.user.update({
     where: { id: userId },
-    data: { inviteToken, inviteExpiresAt, inviteSentAt: new Date() },
+    data: { inviteToken, inviteExpiresAt },
   });
 
   // Build invite link
@@ -108,11 +121,15 @@ export async function sendInvitation(userId: number, clientNumber: string, baseU
       `,
     });
 
+    // DEF-547: the sent date is written only after the mail server took the email. It used to be written before the
+    // send, so a refused invite still looked sent.
+    await prisma.user.update({ where: { id: userId }, data: { inviteSentAt: new Date() } });
     console.log(`[Invite] Sent to ${user.email} (client: ${clientNumber})`);
     return { success: true };
   } catch (err: any) {
     console.error(`[Invite] Failed for ${user.email}:`, err.message);
-    return { success: false, error: `Failed to send email: ${err.message}` };
+    const mailbox = (await getConfig(clientNumber, 'smtp_user').catch(() => null)) || '';
+    return { success: false, error: mailFailureText(err, mailbox) };
   }
 }
 
