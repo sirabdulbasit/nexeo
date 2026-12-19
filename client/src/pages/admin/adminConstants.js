@@ -48,12 +48,13 @@ export const CLIENT_SECTIONS = [
     },
     only: { smtp_relay_host: 'relay', smtp_relay_port: 'relay', smtp_host: 'smtp', smtp_port: 'smtp', smtp_user: 'smtp', smtp_pass: 'smtp', smtp_secure: 'smtp' },
     labels: {
-      smtp_mode: 'How Nexeo sends email',
+      smtp_mode: 'How Nexeo sends email (choose one)',
       smtp_relay_host: 'Relay address (IP or host name)',
       smtp_relay_port: 'Relay port (25 if left empty)',
       smtp_from: 'From address',
     },
     notes: {
+      smtp: 'Nexeo signs in to a mailbox with its user name and password.',
       relay: 'No sign-in is used. The relay accepts the email because it trusts the address of the Nexeo server, so your mail administrator has to allow that address on the relay first.',
     },
   },

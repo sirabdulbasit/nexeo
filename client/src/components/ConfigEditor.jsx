@@ -72,9 +72,22 @@ export default function ConfigEditor({ sections, apiPath, clientNumber }) {
                 <div className="config-row" key={key}>
                   <div className="config-key"><span>{section.labels?.[key] || key}</span></div>
                   <div className="config-value">
-                    <select value={chosen} onChange={e => handleChange(key, e.target.value)}>
-                      {choice.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                    </select>
+                    {/* Two visible options, not a dropdown: the founder did not see the dropdown as a choice (19 Dec). */}
+                    <div role="radiogroup" aria-label={section.labels?.[key] || key} style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                      {choice.options.map((o, n) => {
+                        const on = chosen === o.value;
+                        return (
+                          <button type="button" role="radio" aria-checked={on} key={o.value} onClick={() => handleChange(key, o.value)}
+                            style={{ flex: '1 1 240px', textAlign: 'left', padding: '12px 14px', borderRadius: 8, cursor: 'pointer', font: 'inherit', fontSize: 14,
+                              color: 'var(--text)', background: on ? 'rgba(204,107,74,0.16)' : 'transparent',
+                              border: on ? '2px solid #cc6b4a' : '1px solid rgba(136,136,136,0.45)' }}>
+                            <span style={{ display: 'inline-block', width: 14, height: 14, borderRadius: '50%', marginRight: 10, verticalAlign: '-2px',
+                              border: '2px solid ' + (on ? '#cc6b4a' : 'rgba(136,136,136,0.7)'), background: on ? '#cc6b4a' : 'transparent', boxShadow: on ? 'inset 0 0 0 2px var(--bg, #1a1b1f)' : 'none' }} />
+                            <strong>Option {n + 1}:</strong> {o.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                     {section.notes?.[chosen] && <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-muted)' }}>{section.notes[chosen]}</div>}
                   </div>
                 </div>
