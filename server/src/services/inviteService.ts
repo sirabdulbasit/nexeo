@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import prisma from '../db/prisma';
 import { getConfig } from './configService';
+import { buildClientTransporter, mailMode } from './mailTransport';
 
 /**
  * InviteService — sends invitation emails using the CLIENT's SMTP config.
@@ -28,6 +29,10 @@ export function mailFailureText(err: any, mailbox: string): string {
     return `The email was not sent. The mail server refused the sign-in of ${mailbox || 'the sending mailbox'}: its password is no longer accepted, or sending through SMTP is switched off for it. `
       + `Save a working password in Client Configuration, Email/SMTP, press Test, then send the invite again. Mail server said: ${raw}`;
   }
+  if (err?.mode === 'relay') {
+    return `The email was not sent. The mail relay did not accept it without a sign-in. The client's mail administrator has to allow the address of the Nexeo server on the relay, `
+      + `and the From address has to be one the relay accepts. Check Client Configuration, Email, press Test, then try again. Mail server said: ${raw}`;
+  }
   return `Failed to send email: ${raw}`;
 }
 
@@ -35,20 +40,8 @@ export function mailFailureText(err: any, mailbox: string): string {
  * Get SMTP transporter for a specific client (reads from their system_config).
  */
 export async function getClientTransporter(clientNumber: string): Promise<nodemailer.Transporter> {
-  const host = await getConfig(clientNumber, 'smtp_host') || process.env.SMTP_HOST || '';
-  const port = parseInt(await getConfig(clientNumber, 'smtp_port') || process.env.SMTP_PORT || '587');
-  const user = await getConfig(clientNumber, 'smtp_user') || process.env.SMTP_USER || '';
-  const pass = await getConfig(clientNumber, 'smtp_pass') || process.env.SMTP_PASS || '';
-  const secure = (await getConfig(clientNumber, 'smtp_secure') || process.env.SMTP_SECURE || 'false') === 'true';
-
-  if (!host || !user) {
-    throw new Error('SMTP not configured for this client. Go to Client Configuration → Email/SMTP to set it up.');
-  }
-
-  return nodemailer.createTransport({
-    host, port, secure,
-    auth: { user, pass },
-  });
+  // DEF-548: the client's chosen way, sign-in (SMTP) or IP Relay. One place builds it: mailTransport.ts.
+  return buildClientTransporter(clientNumber);
 }
 
 /**
@@ -129,6 +122,7 @@ export async function sendInvitation(userId: number, clientNumber: string, baseU
   } catch (err: any) {
     console.error(`[Invite] Failed for ${user.email}:`, err.message);
     const mailbox = (await getConfig(clientNumber, 'smtp_user').catch(() => null)) || '';
+    if (mailMode(await getConfig(clientNumber, 'smtp_mode').catch(() => null)) === 'relay') err.mode = 'relay';
     return { success: false, error: mailFailureText(err, mailbox) };
   }
 }

@@ -63,6 +63,23 @@ export default function ConfigEditor({ sections, apiPath, clientNumber }) {
         <section className="settings-section" key={section.title}>
           <h2>{section.icon} {section.title}</h2>
           {section.keys.map(key => {
+            // DEF-548: a section may carry one choice (a selector) and fields shown for one choice only.
+            const choice = section.choice;
+            const chosen = choice ? (editValues[choice.key] || choice.fallback) : null;
+            if (section.only?.[key] && section.only[key] !== chosen) return null;
+            if (choice && key === choice.key) {
+              return (
+                <div className="config-row" key={key}>
+                  <div className="config-key"><span>{section.labels?.[key] || key}</span></div>
+                  <div className="config-value">
+                    <select value={chosen} onChange={e => handleChange(key, e.target.value)}>
+                      {choice.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </select>
+                    {section.notes?.[chosen] && <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-muted)' }}>{section.notes[chosen]}</div>}
+                  </div>
+                </div>
+              );
+            }
             const val = editValues[key] ?? '';
             const isSensitive = SENSITIVE_KEYS.includes(key);
             const isBoolean = BOOLEAN_KEYS.includes(key);
@@ -71,7 +88,7 @@ export default function ConfigEditor({ sections, apiPath, clientNumber }) {
             return (
               <div className="config-row" key={key}>
                 <div className="config-key">
-                  <span>{key}</span>
+                  <span>{section.labels?.[key] || key}</span>
                   {isSensitive && <span className="config-badge sensitive">encrypted</span>}
                   {desc && <span className="config-desc">{desc}</span>}
                 </div>

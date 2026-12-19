@@ -34,5 +34,27 @@ export const SYSTEM_SECTIONS = [
 // tenant settings. The client's Drive knowledge folder ("Foundation Drive", "Client Connectors") was removed
 // 28 Nov 2026 (founder: it becomes an integration); only SMTP remains here.
 export const CLIENT_SECTIONS = [
-  { title: 'Email / SMTP', icon: '✉️', keys: ['smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from', 'smtp_secure'] },
+  // DEF-548 (19 Dec 2026, founder): the client chooses ONE way to send email. `choice` draws a selector for that key;
+  // `only` shows a field for one choice only. Both sets of values stay saved, so switching loses nothing.
+  {
+    title: 'Email', icon: '✉️',
+    keys: ['smtp_mode', 'smtp_relay_host', 'smtp_relay_port', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_secure', 'smtp_from'],
+    choice: {
+      key: 'smtp_mode', fallback: 'smtp',
+      options: [
+        { value: 'relay', label: 'IP Relay (address and port, no password)' },
+        { value: 'smtp', label: 'SMTP (host, user and password)' },
+      ],
+    },
+    only: { smtp_relay_host: 'relay', smtp_relay_port: 'relay', smtp_host: 'smtp', smtp_port: 'smtp', smtp_user: 'smtp', smtp_pass: 'smtp', smtp_secure: 'smtp' },
+    labels: {
+      smtp_mode: 'How Nexeo sends email',
+      smtp_relay_host: 'Relay address (IP or host name)',
+      smtp_relay_port: 'Relay port (25 if left empty)',
+      smtp_from: 'From address',
+    },
+    notes: {
+      relay: 'No sign-in is used. The relay accepts the email because it trusts the address of the Nexeo server, so your mail administrator has to allow that address on the relay first.',
+    },
+  },
 ];

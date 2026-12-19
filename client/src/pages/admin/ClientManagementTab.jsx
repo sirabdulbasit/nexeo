@@ -628,7 +628,7 @@ function ClientConfigSection({ user, tenants }) {
   return (
     <>
       <div style={{ marginBottom: 12, padding: '10px 14px', background: 'rgba(99,102,241,0.06)', border: '1px solid rgba(99,102,241,0.25)', borderRadius: 6, fontSize: 12, color: 'var(--text)' }}>
-        <strong>What lives here:</strong> the client's email (SMTP) settings.<br />
+        <strong>What lives here:</strong> how Nexeo sends this client's email: IP Relay or SMTP.<br />
         <strong>What used to live here but doesn't anymore:</strong> AI/RAG knobs, response controls, caching TTLs, Google OAuth keys — all either Brain-managed or moved to the platform OAuth client. Less to break, less to tune.
       </div>
 
@@ -669,7 +669,9 @@ function SmtpHealthCheck({ clientNumber }) {
       const res = await api.post('/user/smtp-test', clientNumber ? { clientNumber } : {});
       const data = res.data || {};
       setResult(data.ok
-        ? { ok: true, msg: data.fromAddr ? `Connected. Will send from ${data.fromAddr}.` : 'Connected.' }
+        ? { ok: true, msg: data.mode === 'relay'
+            ? `The relay answered.${data.fromAddr ? ` Will send from ${data.fromAddr}.` : ''} This does not prove the relay accepts email from Nexeo; send one invite to be sure.`
+            : (data.fromAddr ? `Connected. Will send from ${data.fromAddr}.` : 'Connected.') }
         : { ok: false, msg: data.error || 'SMTP test failed' });
     } catch (err) {
       setResult({ ok: false, msg: err?.response?.data?.error || err?.message || 'Request failed' });
@@ -685,9 +687,9 @@ function SmtpHealthCheck({ clientNumber }) {
   return (
     <div style={{ marginTop: 12, padding: '12px 14px', background: bg, border: `1px solid ${border}`, borderRadius: 6, fontSize: 13, color: 'var(--text)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <strong style={{ color: 'var(--text)' }}>SMTP health check</strong>
+        <strong style={{ color: 'var(--text)' }}>Email health check</strong>
         <button className="admin-action" onClick={run} disabled={busy} style={busy ? { opacity: 0.5 } : {}}>
-          {busy ? 'Testing…' : 'Test SMTP'}
+          {busy ? 'Testing…' : 'Test'}
         </button>
         {result && (
           <span style={{ color: colour, fontSize: 12 }}>
@@ -696,7 +698,7 @@ function SmtpHealthCheck({ clientNumber }) {
         )}
       </div>
       <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)' }}>
-        Performs an SMTP handshake using the credentials above. No email is sent. Run this after editing SMTP settings — and any time forgot-password or invite emails go missing.
+        Connects to the mail server with the saved settings. No email is sent. Save first, then run this after any change, and any time forgot-password or invite emails go missing.
       </div>
     </div>
   );

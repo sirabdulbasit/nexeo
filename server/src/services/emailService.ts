@@ -17,15 +17,26 @@ export async function smtpConfigured(): Promise<boolean> {
   if (process.env.SMTP_HOST && process.env.SMTP_USER) return true;
   try {
     const { getConfig } = await import('./configService');
-    const host = await getConfig(PLATFORM_CONFIG_TENANT, 'smtp_host');
-    const user = await getConfig(PLATFORM_CONFIG_TENANT, 'smtp_user');
-    return Boolean(host && user);
+    // DEF-548: IP Relay needs no mailbox, only a relay address.
+    const { readMailSettings, mailConfigured } = await import('./mailTransport');
+    return mailConfigured(await readMailSettings(PLATFORM_CONFIG_TENANT));
   } catch { return false; }
 }
 
 let transporter: nodemailer.Transporter | null = null;
 
 async function getTransporter(): Promise<nodemailer.Transporter> {
+  // DEF-548: when the platform client chose IP Relay, send through the relay. Not cached, so a change of the choice in
+  // Client Configuration takes effect at once. SMTP_* in the environment still wins, as before.
+  if (!(process.env.SMTP_HOST && process.env.SMTP_USER)) {
+    try {
+      const { readMailSettings, mailTransportOptions } = await import('./mailTransport');
+      const s = await readMailSettings(PLATFORM_CONFIG_TENANT);
+      if (s.mode === 'relay') return nodemailer.createTransport(mailTransportOptions(s) as any);
+    } catch (e: any) {
+      if (/IP Relay is chosen/.test(String(e?.message))) throw e;
+    }
+  }
   if (transporter) return transporter;
 
   // Read SMTP config from system_config (DB) first, fallback to .env

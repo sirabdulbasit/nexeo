@@ -152,7 +152,10 @@ router.post('/smtp-test', requireAuth, requireAdmin, async (req: Request, res: R
     const transporter = await getClientTransporter(clientNumber);
     await transporter.verify();
     const fromAddr = await getConfig(clientNumber, 'smtp_from') || process.env.SMTP_FROM || '';
-    res.json({ ok: true, clientNumber, fromAddr, message: 'SMTP handshake succeeded.' });
+    // DEF-548: say which way was tested. For IP Relay the handshake proves the relay answers, NOT that it will accept
+    // an email from this server; only a real send proves that.
+    const mode = (await getConfig(clientNumber, 'smtp_mode')) === 'relay' ? 'relay' : 'smtp';
+    res.json({ ok: true, clientNumber, fromAddr, mode, message: mode === 'relay' ? 'The relay answered.' : 'SMTP handshake succeeded.' });
   } catch (err: any) {
     res.json({ ok: false, clientNumber, error: err?.message || 'SMTP test failed' });
   }
